@@ -17,6 +17,7 @@ import {
   Refused,
   VOTE_SCHEMA,
   converse,
+  elideOldToolResults,
   fits,
   retryAfterMs,
   systemPrompt,
@@ -160,6 +161,8 @@ export interface VerifyOptions {
   save: (vote: Vote) => Promise<void>;
   breaker?: VerifierBreaker;
   partitionFor?: (model: string) => string;
+  /** Skip blind discovery (e.g. when re-verifying a previously open finding on a follow-up commit). */
+  skipBlind?: boolean;
   // Prompt settings (design D4, D9, D12, D14); absent means the pre-change layout.
   prompt?: {
     partition?: string;
@@ -364,6 +367,7 @@ export async function verifyHypothesis(
   const { voters, quorum } = panelOf(o.profile.verify, o.hypothesis);
   const blindMode = o.profile.verify.blind_mode ?? "defects_only";
   const skipBlind =
+    o.skipBlind === true ||
     blindMode === "off" ||
     (blindMode === "defects_only" &&
       (o.hypothesis.category === "risk" || voters === 1));
@@ -546,28 +550,80 @@ export async function verifyHypothesis(
                 ]),
               );
             messages.push(makeDisclosed(single));
-            vote.answer = acceptAnswer(
-              await converse({
+            const validateDisclosed = (value: unknown) => {
+              try {
+                return acceptAnswer(value, o.hypothesis);
+              } catch (error) {
+                const reason = error instanceof Error ? error.message : "";
+                throw new Refused(
+                  reason,
+                  `Host: your result was not accepted: ${reason.slice(0, 300)}. Reply with {"result":{...}} again, following the vote schema exactly, with no fields it does not name.`,
+                );
+              }
+            };
+            let disclosedRaw: unknown;
+            try {
+              disclosedRaw = await converse({
                 ...options,
                 singleSystem: single,
+                turnNotice: true,
                 phase: "verify-disclosed",
                 // A vote outside the schema, such as one with a `note` beside
                 // its evidence, or a reclassification the rules do not permit,
                 // is sent back with the reason instead of failing the vote.
-                validateResult: (value) => {
-                  try {
-                    return acceptAnswer(value, o.hypothesis);
-                  } catch (error) {
-                    const reason = error instanceof Error ? error.message : "";
-                    throw new Refused(
-                      reason,
-                      `Host: your result was not accepted: ${reason.slice(0, 300)}. Reply with {"result":{...}} again, following the vote schema exactly, with no fields it does not name.`,
+                validateResult: validateDisclosed,
+              });
+            } catch (disclosedError) {
+              const dmsg =
+                disclosedError instanceof Error ? disclosedError.message : "";
+              // If a voter spent its own turns or token allowance reading code
+              // (not a review-wide budget exhaustion), compact history and ask
+              // for one final tool-free verdict instead of dropping the vote.
+              const voterLimit =
+                /turn limit exhausted|token budget exhausted|allowance/i.test(
+                  dmsg,
+                ) && !/^review (token|wall) budget exhausted/i.test(dmsg);
+              const reviewLeft = voterLimit
+                ? await o.ledger.remaining().catch(() => 0)
+                : 0;
+              if (voterLimit && reviewLeft >= 16_000) {
+                elideOldToolResults(messages, 64 * 1024, 32 * 1024);
+                if (messages.at(-1)?.role === "user") {
+                  messages.push({
+                    role: "assistant",
+                    content:
+                      "I have finished inspecting the code and am ready to provide the final verification verdict.",
+                  });
+                }
+                messages.push({
+                  role: "user",
+                  content:
+                    'Host: verification turn/token budget reached. Do not call any tools. Reply now with your final {"result":{evidence_level,evidence:[...],category?,reclassification_reason?}} JSON verdict based on the evidence already gathered.',
+                });
+                const wrapAllowance = {
+                  remaining: Math.max(
+                    allowance.remaining,
+                    Math.min(120_000, reviewLeft),
+                  ),
+                };
+                disclosedRaw = await converse({
+                  ...options,
+                  allowance: wrapAllowance,
+                  singleSystem: single,
+                  maxTurns: 1,
+                  phase: "verify-disclosed-wrap",
+                  dispatch: async () => {
+                    throw new Error(
+                      'tools are disabled on the final wrap-up turn; reply with {"result":{...}} now',
                     );
-                  }
-                },
-              }),
-              o.hypothesis,
-            );
+                  },
+                  validateResult: validateDisclosed,
+                });
+              } else {
+                throw disclosedError;
+              }
+            }
+            vote.answer = acceptAnswer(disclosedRaw, o.hypothesis);
             vote.validated_level = evidenceLevel(
               vote.answer,
               o.hypothesis,

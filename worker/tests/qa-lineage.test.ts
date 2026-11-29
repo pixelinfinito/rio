@@ -157,7 +157,7 @@ it("does not confuse tool checks, held-back QA identities or general diff-only r
       options.graph,
       new Set([finding.location.path]),
     ),
-  ).toEqual({ verify: [], carried: [], skipped: [] });
+  ).toEqual({ verify: [], carried: [], skipped: [], reverifiedPrior: [] });
 });
 it("keeps QA dismissal and first-post identity across later rounds", () => {
   const { finding, context, options, report } = setup();

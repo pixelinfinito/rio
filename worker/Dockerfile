@@ -17,7 +17,7 @@ COPY --from=node:22-bookworm-slim /usr/local/ /usr/local/
 # still follow the dependency compatibility rules: a project whose dependencies
 # are not vendored or installed in the snapshot is skipped with the reason.
 # git is used only by the clone phase of a prepare job.
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv nodejs npm git ca-certificates libdbus-1-3 \
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv nodejs npm git ca-certificates libdbus-1-3 ripgrep \
     && rm -rf /var/lib/apt/lists/* \
     && npm install --global --no-audit --no-fund typescript@5.9.3 eslint@9.39.1 \
     && npm cache clean --force \

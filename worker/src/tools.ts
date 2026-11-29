@@ -13,6 +13,7 @@ import type {
 import { invariant, safePath } from "./validation";
 import {
   LARGE,
+  STREAM_READ_BYTES,
   SYMLINK,
   compareUtf8,
   decodeText,
@@ -174,17 +175,47 @@ interface Found {
   items: Hit[];
   size: number;
 }
-interface Answer {
+export interface SearchAnswer {
   results: Hit[];
   truncated: boolean;
   version: Version;
   scope?: string;
   note?: string;
 }
+type Answer = SearchAnswer;
+export type RemoteSearch = (
+  version: Version,
+  pattern: string,
+  scope: string,
+  scoped: boolean,
+) => Promise<SearchAnswer | null>;
+export interface ToolsOptions {
+  remoteSearch?: RemoteSearch;
+  changedDirs?: string[];
+  /** Reject broad/unscoped Worker-side R2 searches when a tree has at least this many paths. */
+  maxUnscopedPaths?: number;
+  /** Skip files larger than this during broad Worker-side R2 searches unless targeted by exact path. */
+  maxSearchFileBytes?: number;
+}
 // A search holds hits beyond one answer while the tree is read out of order.
 const HELD = 4 * OUTPUT_LIMIT;
-// Answers a snapshot remembers.
-const REMEMBERED = 128;
+// Answers a snapshot remembers across turns and concurrent voters.
+const REMEMBERED = 512;
+/** Trees with at least this many paths offload search to Sandbox or require narrow scope. */
+export const LARGE_SEARCH_PATHS = 2000;
+/** Broad Worker-side R2 searches skip blobs larger than this unless targeted by exact path. */
+export const SEARCH_BLOB_LIMIT = 512 * 1024;
+const BROAD_SCOPES = new Set(["", ".", "*", "**", "**/*"]);
+function isBroadScope(scope: string, scoped: boolean): boolean {
+  if (!scoped) return true;
+  const plain = scope.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  return BROAD_SCOPES.has(plain);
+}
+function isExactPathScope(scope: string): string | null {
+  const plain = scope.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
+  if (!plain || /[*?[\]{}]/.test(plain)) return null;
+  return plain;
+}
 /**
  * One search while its tree is read. A tree is read in storage order and an
  * answer is the first hits in path order, so the hits are kept by file until
@@ -194,8 +225,11 @@ const REMEMBERED = 128;
 class Query {
   /** Files the scope covers. */
   files = 0;
+  /** Oversized blobs skipped during a broad Worker R2 scan. */
+  skippedLarge = new Set<string>();
   readonly needle: Uint8Array;
   private readonly match: (path: string) => boolean;
+  readonly exactPath: string | null;
   private found: Found[] = [];
   private size = 0;
   private last?: string;
@@ -203,15 +237,23 @@ class Query {
     readonly pattern: string,
     readonly scope: string,
     readonly scoped: boolean,
+    private readonly maxFileBytes?: number,
   ) {
     this.needle = new TextEncoder().encode(pattern);
     this.match = scopeMatcher(scope);
+    this.exactPath = scoped ? isExactPathScope(scope) : null;
   }
   wants(entry: Entry): boolean {
-    return (
-      this.match(entry.path) &&
-      (this.last === undefined || compareUtf8(entry.path, this.last) <= 0)
-    );
+    if (!this.match(entry.path)) return false;
+    if (
+      this.maxFileBytes !== undefined &&
+      entry.size > this.maxFileBytes &&
+      this.exactPath !== entry.path
+    ) {
+      this.skippedLarge.add(entry.path);
+      return false;
+    }
+    return this.last === undefined || compareUtf8(entry.path, this.last) <= 0;
   }
   open(path: string): Found {
     return { path, items: [], size: 0 };
@@ -252,19 +294,24 @@ class Query {
       }
     // An empty result must mean "no match", never "the scope selected nothing".
     invariant(
-      truncated || this.files > 0 || !this.scoped,
+      truncated || this.files > 0 || this.skippedLarge.size > 0 || !this.scoped,
       `search scope ${JSON.stringify(this.scope)} matches no file in the ${version} snapshot; scope is a glob or a path relative to the repository root, such as "src/**", "src/auth" or "*.ts"`,
     );
+    const notes: string[] = [];
+    if (!results.length && REGEX_SYNTAX.test(this.pattern))
+      notes.push(
+        "pattern is matched as literal text; regular expression syntax is not interpreted",
+      );
+    if (this.skippedLarge.size > 0)
+      notes.push(
+        `skipped ${this.skippedLarge.size} oversized file${this.skippedLarge.size === 1 ? "" : "s"} (>512 KiB); pass the exact file path as scope or use read_file to inspect one`,
+      );
     return {
       results,
       truncated,
       version,
       ...(this.scoped ? { scope: this.scope } : {}),
-      ...(!results.length && REGEX_SYNTAX.test(this.pattern)
-        ? {
-            note: "pattern is matched as literal text; regular expression syntax is not interpreted",
-          }
-        : {}),
+      ...(notes.length ? { note: notes.join("; ") } : {}),
     };
   }
 }
@@ -292,19 +339,75 @@ class Searches {
     pattern: string,
     scope: string,
     scoped: boolean,
+    options?: ToolsOptions,
   ): Promise<Answer> {
     const key = JSON.stringify([version, scope, scoped, pattern]);
     let answer = this.answers.get(key);
     if (answer) {
       this.snapshot.requests?.count(1, "remembered");
     } else {
-      answer = new Promise<Answer>((resolve, reject) =>
-        this.waiting[version].push({
-          query: new Query(pattern, scope, scoped),
-          resolve,
-          reject,
-        }),
-      );
+      const treePaths = this.snapshot.index?.trees?.[version]?.paths ?? 0;
+      const runLocal = () => {
+        if (
+          options?.maxUnscopedPaths !== undefined &&
+          treePaths >= options.maxUnscopedPaths &&
+          isBroadScope(scope, scoped)
+        ) {
+          const hint = options?.changedDirs?.length
+            ? ` (for example ${options.changedDirs
+                .slice(0, 4)
+                .map((d) => JSON.stringify(`${d}/**`))
+                .join(", ")})`
+            : "";
+          return Promise.reject(
+            new Error(
+              `search on a large repository (${treePaths} files) requires a narrower "scope" directory or glob${hint}; use graph_query or list_files first`,
+            ),
+          );
+        }
+        const pending = new Promise<Answer>((resolve, reject) =>
+          this.waiting[version].push({
+            query: new Query(
+              pattern,
+              scope,
+              scoped,
+              options?.maxSearchFileBytes,
+            ),
+            resolve,
+            reject,
+          }),
+        );
+        this.running[version] ??= this.run(version);
+        return pending;
+      };
+      if (options?.remoteSearch && treePaths >= LARGE_SEARCH_PATHS) {
+        answer = (async () => {
+          try {
+            const remote = await options.remoteSearch!(
+              version,
+              pattern,
+              scope,
+              scoped,
+            );
+            if (remote) {
+              this.snapshot.requests?.count(1, "searches");
+              return {
+                ...remote,
+                results: remote.results.map((h) => ({
+                  path: h.path,
+                  line: h.line,
+                  text: redact(h.text).slice(0, 1000),
+                })),
+              };
+            }
+          } catch {
+            // Fall back to hardened Worker-side search when container search is unavailable.
+          }
+          return runLocal();
+        })();
+      } else {
+        answer = runLocal();
+      }
       if (this.answers.size >= REMEMBERED)
         this.answers.delete(this.answers.keys().next().value!);
       this.answers.set(key, answer);
@@ -313,7 +416,6 @@ class Searches {
       asked.catch(() => {
         if (this.answers.get(key) === asked) this.answers.delete(key);
       });
-      this.running[version] ??= this.run(version);
     }
     // An asker may change what it is given.
     return structuredClone(await answer);
@@ -353,22 +455,66 @@ class Searches {
           const takers = queries.filter((q) => q.wants(entry));
           for (const q of takers) q.files++;
           if (bytes) {
-            // Decoded once, and only when a pattern's bytes are in the file.
-            let lines: string[] | null | undefined;
-            for (const q of takers) {
-              if (!holds(bytes, q.needle)) continue;
-              if (lines === undefined)
-                lines = decodeText(bytes)?.split("\n") ?? null;
-              // Binary files are skipped.
-              if (lines === null) break;
-              const file = q.open(entry.path);
-              for (let i = 0; i < lines.length; i++)
-                if (
-                  lines[i].includes(q.pattern) &&
-                  !q.add(file, i + 1, lines[i])
-                )
-                  break;
-              q.close(file);
+            if (bytes.length > STREAM_READ_BYTES) {
+              // Chunk-decode large in-memory blobs so a single file never
+              // allocates a multi-MiB string + split("\n") array in V8.
+              const matching = takers.filter((q) => holds(bytes, q.needle));
+              if (matching.length) {
+                const files = matching.map((q) => q.open(entry.path));
+                const full = matching.map(() => false);
+                const decoder = new TextDecoder("utf-8", {
+                  fatal: true,
+                  ignoreBOM: true,
+                });
+                let carry = "";
+                let lineIndex = 0;
+                let valid = true;
+                try {
+                  for (let offset = 0; offset < bytes.length; offset += 65536) {
+                    const end = Math.min(offset + 65536, bytes.length);
+                    carry += decoder.decode(bytes.subarray(offset, end), {
+                      stream: end < bytes.length,
+                    });
+                    const parts = carry.split("\n");
+                    carry = parts.pop()!;
+                    for (const text of parts) {
+                      lineIndex++;
+                      for (let n = 0; n < matching.length; n++) {
+                        if (full[n]) continue;
+                        if (text.includes(matching[n].pattern))
+                          full[n] = !matching[n].add(files[n], lineIndex, text);
+                      }
+                    }
+                  }
+                  carry += decoder.decode();
+                  lineIndex++;
+                  for (let n = 0; n < matching.length; n++) {
+                    if (!full[n] && carry.includes(matching[n].pattern))
+                      matching[n].add(files[n], lineIndex, carry);
+                  }
+                } catch {
+                  valid = false;
+                }
+                if (valid) matching.forEach((q, n) => q.close(files[n]));
+              }
+            } else {
+              // Decoded once, and only when a pattern's bytes are in the file.
+              let lines: string[] | null | undefined;
+              for (const q of takers) {
+                if (!holds(bytes, q.needle)) continue;
+                if (lines === undefined)
+                  lines = decodeText(bytes)?.split("\n") ?? null;
+                // Binary files are skipped.
+                if (lines === null) break;
+                const file = q.open(entry.path);
+                for (let i = 0; i < lines.length; i++)
+                  if (
+                    lines[i].includes(q.pattern) &&
+                    !q.add(file, i + 1, lines[i])
+                  )
+                    break;
+                q.close(file);
+              }
             }
           } else {
             // A large file is streamed once for every search that wants it.
@@ -921,6 +1067,7 @@ export class Tools {
     readonly hops = 2,
     readonly maxNodes = 2000,
     readonly permissions?: string[],
+    readonly options?: ToolsOptions,
   ) {
     this.snapshot = readerOf(snapshot);
   }
@@ -961,23 +1108,25 @@ export class Tools {
           end >= start,
         "read_file line_start and line_end must be whole numbers from 1, with line_end not before line_start",
       );
-      // A large file is streamed and redacted per line, keeping only the range.
-      const lines =
-        entry.size > LARGE
-          ? (
-              await largeLines(this.snapshot[version], entry, (_, i) =>
-                i >= end ? "stop" : i >= start - 1,
-              )
-            )?.map(redact)
-          : redact(await readFile(this.snapshot, args.path, version)).split(
-              "\n",
-            );
+      // Files above STREAM_READ_BYTES are streamed and redacted per line,
+      // keeping only the requested range so large files never OOM the isolate.
+      const streamed = entry.size > STREAM_READ_BYTES;
+      let totalLines = 0;
+      const lines = streamed
+        ? (
+            await largeLines(this.snapshot[version], entry, (_, i) => {
+              totalLines = i + 1;
+              return i >= end ? "stop" : i >= start - 1;
+            })
+          )?.map(redact)
+        : redact(await readFile(this.snapshot, args.path, version)).split("\n");
       invariant(lines, "binary file cannot be read as text");
       invariant(
-        entry.size > LARGE || start <= lines.length,
-        `${JSON.stringify(args.path)} has ${lines.length} lines in the ${version} snapshot; line_start ${start} is past its end`,
+        entry.size > LARGE ||
+          (streamed ? start <= totalLines : start <= lines.length),
+        `${JSON.stringify(args.path)} has ${streamed ? totalLines : lines.length} lines in the ${version} snapshot; line_start ${start} is past its end`,
       );
-      return (entry.size > LARGE ? lines : lines.slice(start - 1, end))
+      return (streamed ? lines : lines.slice(start - 1, end))
         .map((line, i) => `${start + i}: ${line}`)
         .join("\n")
         .slice(0, OUTPUT_LIMIT);
@@ -1013,6 +1162,7 @@ export class Tools {
         args.pattern,
         scope,
         scoped,
+        this.options,
       );
     }
     if (name === "list_files") {
@@ -1021,13 +1171,18 @@ export class Tools {
       const prefix = given(args.prefix) ? String(args.prefix) : undefined;
       if (prefix !== undefined)
         invariant(
-          prefix.length <= 500 && !prefix.includes("..") && !prefix.startsWith("/"),
+          prefix.length <= 500 &&
+            !prefix.includes("..") &&
+            !prefix.startsWith("/"),
           'list_files "prefix" must be relative to the repository root without ".." or a leading "/"',
         );
       const glob = given(args.glob) ? String(args.glob) : undefined;
       if (glob !== undefined)
         invariant(
-          glob.length > 0 && glob.length <= 500 && !glob.includes("..") && !glob.startsWith("/"),
+          glob.length > 0 &&
+            glob.length <= 500 &&
+            !glob.includes("..") &&
+            !glob.startsWith("/"),
           'list_files "glob" must be a relative glob such as "src/**/*.ts" or "*.md", without ".." or a leading "/"',
         );
       const limit = args.limit ?? 200;
@@ -1039,7 +1194,12 @@ export class Tools {
         ? prefix.replace(/^(?:\.\/)+/, "").replace(/\/+$/, "")
         : "";
       const matchGlob = glob ? scopeMatcher(glob) : undefined;
-      const files: { path: string; size: number; mode: number; content_hash: string }[] = [];
+      const files: {
+        path: string;
+        size: number;
+        mode: number;
+        content_hash: string;
+      }[] = [];
       let truncated = false;
       let serializedBytes = 64;
       for await (const entry of this.snapshot[version].list()) {

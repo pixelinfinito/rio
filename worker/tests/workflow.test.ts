@@ -1367,7 +1367,8 @@ it("retains reproduced evidence when every blind pass misses, with runner artifa
       let answer: any = { result: [] };
       if (generated) answer = { result: [hypothesis] };
       else if (disclosed && toolTurn.includes('"tool_results"')) {
-        const result = JSON.parse(toolTurn).tool_results[0].result;
+        const result = JSON.parse(toolTurn.split("\n")[0]).tool_results[0]
+          .result;
         answer = {
           result: {
             evidence_level: "reproduced",

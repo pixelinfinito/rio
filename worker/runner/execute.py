@@ -358,6 +358,186 @@ def run_cached(stream, cache_root=CACHE_ROOT):
         return result
 
 
+SEARCH_OUTPUT_LIMIT = 24000
+SEARCH_MAX_FILE_BYTES = 2 * 1024 * 1024
+
+
+def _glob_to_regex(pattern):
+    parts = []
+    i = 0
+    n = len(pattern)
+    while i < n:
+        if pattern[i:i + 3] == '**/':
+            parts.append('(?:.*/)?')
+            i += 3
+        elif pattern[i:i + 2] == '**':
+            parts.append('.*')
+            i += 2
+        elif pattern[i] == '*':
+            parts.append('[^/]*')
+            i += 1
+        elif pattern[i] == '?':
+            parts.append('[^/]')
+            i += 1
+        else:
+            parts.append(re.escape(pattern[i]))
+            i += 1
+    return re.compile('^' + ''.join(parts) + '$')
+
+
+def _scope_globs(scope):
+    plain = re.sub(r'^(?:\./)+', '', scope).rstrip('/')
+    if plain in ('', '.', '*', '**', '**/*'):
+        return None, plain
+    if '/' in plain:
+        return [plain, f'{plain}/**'], plain
+    return [f'**/{plain}', f'**/{plain}/**'], plain
+
+
+def _match_scope_python(rel_path, plain):
+    if plain in ('', '.', '*', '**', '**/*'):
+        return True
+    if rel_path == plain or rel_path.startswith(f'{plain}/'):
+        return True
+    if '/' in plain:
+        return bool(_glob_to_regex(plain).match(rel_path) or _glob_to_regex(f'{plain}/**').match(rel_path))
+    return bool(_glob_to_regex(f'**/{plain}').match(rel_path) or _glob_to_regex(f'**/{plain}/**').match(rel_path))
+
+
+def search_cached(stream, cache_root=CACHE_ROOT):
+    header = stream.readline(HEADER_LIMIT + 1)
+    assert header.endswith(b'\n'), 'missing or oversized search header'
+    req = json.loads(header)
+    assert req.get('protocol') == 1, 'invalid protocol'
+    snapshot_id = req['snapshot_id']
+    version = req['version']
+    pattern = req['pattern']
+    scoped = bool(req.get('scoped', False))
+    scope = req.get('scope', '**')
+    if not scoped and scope == '':
+        scope = '**'
+    assert isinstance(snapshot_id, str) and SNAPSHOT_ID.match(snapshot_id), 'invalid snapshot_id'
+    assert version in VERSIONS, 'invalid version'
+    assert isinstance(pattern, str) and 0 < len(pattern) <= 500, 'invalid pattern'
+    assert isinstance(scope, str) and 0 < len(scope) <= 500 and '..' not in scope and not scope.startswith('/'), 'invalid scope'
+    entry_dir = Path(cache_root) / snapshot_id / version
+    ready_path = entry_dir / '.ready'
+    tree_dir = entry_dir / 'tree'
+    if not ready_path.is_file() or not tree_dir.is_dir():
+        return {'outcome': 'cache_miss', 'version': version}
+    started = time.monotonic()
+    globs, plain = _scope_globs(scope)
+    exact_file = bool(plain) and not any(ch in plain for ch in '*?[]{}') and (tree_dir / plain).is_file()
+    results = []
+    size = 0
+    truncated = False
+    rg_bin = shutil.which('rg')
+    if rg_bin:
+        cmd = [
+            rg_bin, '--fixed-strings', '--line-number', '--no-heading',
+            '--with-filename', '--color=never', '--no-ignore', '--hidden',
+            '--sort=path',
+        ]
+        if not exact_file:
+            cmd.extend(['--max-filesize', str(SEARCH_MAX_FILE_BYTES)])
+        if exact_file:
+            cmd.extend(['--', pattern, plain])
+        else:
+            if globs:
+                for g in globs:
+                    cmd.extend(['--glob', g])
+            cmd.extend(['--', pattern, '.'])
+        proc = subprocess.Popen(
+            cmd, cwd=tree_dir, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        try:
+            for raw_line in proc.stdout:
+                line = raw_line.decode('utf-8', errors='replace').rstrip('\r\n')
+                # Format: path:lineno:text (with leading ./ stripped)
+                p1 = line.find(':')
+                if p1 <= 0:
+                    continue
+                p2 = line.find(':', p1 + 1)
+                if p2 <= p1 + 1:
+                    continue
+                rel = line[:p1]
+                if rel.startswith('./'):
+                    rel = rel[2:]
+                try:
+                    lineno = int(line[p1 + 1:p2])
+                except ValueError:
+                    continue
+                text = line[p2 + 1:][:1000]
+                item = {'path': rel, 'line': lineno, 'text': text}
+                cost = len(json.dumps(item, separators=(',', ':')))
+                if size + cost > SEARCH_OUTPUT_LIMIT:
+                    truncated = True
+                    break
+                size += cost
+                results.append(item)
+        finally:
+            if truncated:
+                proc.kill()
+            proc.stdout.close()
+            proc.stderr.close()
+            proc.wait(timeout=5)
+    else:
+        needle = pattern.encode('utf-8')
+        all_files = []
+        if exact_file:
+            all_files.append(plain)
+        else:
+            for dirpath, dirnames, filenames in os.walk(tree_dir):
+                dirnames.sort()
+                filenames.sort()
+                for fname in filenames:
+                    full = os.path.join(dirpath, fname)
+                    rel = os.path.relpath(full, tree_dir).replace(os.sep, '/')
+                    if scoped and not _match_scope_python(rel, plain):
+                        continue
+                    all_files.append(rel)
+            all_files.sort()
+        for rel in all_files:
+            full = tree_dir / rel
+            try:
+                st = os.lstat(full)
+                if not stat.S_ISREG(st.st_mode):
+                    continue
+                if not exact_file and st.st_size > SEARCH_MAX_FILE_BYTES:
+                    continue
+                data = full.read_bytes()
+            except OSError:
+                continue
+            if needle not in data:
+                continue
+            try:
+                decoded = data.decode('utf-8')
+            except UnicodeDecodeError:
+                continue
+            for i, text_line in enumerate(decoded.split('\n'), 1):
+                if pattern in text_line:
+                    item = {'path': rel, 'line': i, 'text': text_line[:1000]}
+                    cost = len(json.dumps(item, separators=(',', ':')))
+                    if size + cost > SEARCH_OUTPUT_LIMIT:
+                        truncated = True
+                        break
+                    size += cost
+                    results.append(item)
+            if truncated:
+                break
+    out = {
+        'outcome': 'ok',
+        'results': results,
+        'truncated': truncated,
+        'version': version,
+        'search_ms': round((time.monotonic() - started) * 1000),
+    }
+    if scoped:
+        out['scope'] = scope
+    return out
+
+
 def git(args, env, timeout):
     """Runs git without a shell; output that could echo a credential is never returned."""
     result = subprocess.run(['/usr/bin/git', *args], cwd=WORK / 'repo', env=env, stdin=subprocess.DEVNULL,
@@ -439,6 +619,9 @@ if __name__ == '__main__':
             sys.exit(0)
         if mode == 'run-cached':
             print(json.dumps(run_cached(sys.stdin.buffer), separators=(',', ':')))
+            sys.exit(0)
+        if mode == 'search-cached':
+            print(json.dumps(search_cached(sys.stdin.buffer), separators=(',', ':')))
             sys.exit(0)
         print(json.dumps(execute(sys.stdin.buffer), separators=(',', ':')))
     except Exception as error:

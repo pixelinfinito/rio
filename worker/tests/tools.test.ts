@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { OUTPUT_LIMIT, Tools, holds } from "../src/tools";
+import {
+  LARGE_SEARCH_PATHS,
+  OUTPUT_LIMIT,
+  SEARCH_BLOB_LIMIT,
+  Tools,
+  holds,
+} from "../src/tools";
+import { MemorySnapshot, STREAM_READ_BYTES } from "../src/snapshot";
 import type { Snapshot } from "../src/types";
 import { graphs } from "./fixtures";
 
@@ -272,7 +279,10 @@ describe("search over bytes", () => {
   const utf8 = (text: string) => new TextEncoder().encode(text);
   // The reference: decode every file and test every line, as search did
   // before it looked for the pattern's bytes first.
-  const reference = (files: Record<string, string | Uint8Array>, pattern: string) =>
+  const reference = (
+    files: Record<string, string | Uint8Array>,
+    pattern: string,
+  ) =>
     Object.entries(files)
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .flatMap(([path, content]) => {
@@ -382,8 +392,12 @@ describe("search over bytes", () => {
     }
     // A scope that selects only files without the pattern is still a scope with files.
     expect(
-      (await search.dispatch("search", { pattern: "total", scope: "c/none.txt" }))
-        .results,
+      (
+        await search.dispatch("search", {
+          pattern: "total",
+          scope: "c/none.txt",
+        })
+      ).results,
     ).toEqual([]);
   });
 });
@@ -514,9 +528,9 @@ describe("other tools", () => {
         version: "head",
       }),
     ).toEqual({ exists: false, path: "missing.ts", version: "head" });
-    expect(
-      await error("file_stat", { path: "link.ts", version: "head" }),
-    ).toBe("symlink access denied");
+    expect(await error("file_stat", { path: "link.ts", version: "head" })).toBe(
+      "symlink access denied",
+    );
     const run = new Tools(snapshot, graphs, async () => ({}) as any);
     await expect(
       run.dispatch("run", { command: "npm test", version: "head" }),
@@ -545,5 +559,156 @@ describe("other tools", () => {
         },
       ),
     ).rejects.toThrow("tool disabled by manifest");
+  });
+
+  it("offloads large-tree search to remoteSearch, falls back with narrow-scope guard, and skips >512 KiB blobs", async () => {
+    const baseReader = new MemorySnapshot(snapshot);
+    const largeReader = {
+      base: baseReader.base,
+      head: baseReader.head,
+      index: {
+        id: "a".repeat(64),
+        pages: [] as any[],
+        trees: {
+          base: { paths: LARGE_SEARCH_PATHS + 500, bytes: 100_000_000 },
+          head: { paths: LARGE_SEARCH_PATHS + 500, bytes: 100_000_000 },
+        },
+        distinct_bytes: 100_000_000,
+        links: { base: [] as any[], head: [] as any[] },
+      },
+    };
+    // 1) Without remoteSearch, unscoped/broad search on a large tree is rejected with changed-dir hints.
+    const localLarge = new Tools(
+      largeReader,
+      graphs,
+      undefined,
+      2,
+      2000,
+      undefined,
+      {
+        changedDirs: ["src/api", "src/auth"],
+        maxUnscopedPaths: LARGE_SEARCH_PATHS,
+      },
+    );
+    await expect(
+      localLarge.dispatch("search", { pattern: "refresh" }),
+    ).rejects.toThrow(/requires a narrower "scope".*"src\/api\/\*\*"/);
+    // Narrow scope still runs locally.
+    const narrow = await localLarge.dispatch("search", {
+      pattern: "refresh",
+      scope: "src/auth/**",
+    });
+    expect(narrow.results.map((r: any) => r.path)).toEqual([
+      "src/auth/session.ts",
+    ]);
+
+    // 2) With remoteSearch, even broad search offloads cleanly and caches identical queries.
+    let remoteCalls = 0;
+    const remoteLarge = new Tools(
+      largeReader,
+      graphs,
+      undefined,
+      2,
+      2000,
+      undefined,
+      {
+        remoteSearch: async (version, pattern, scope, scoped) => {
+          remoteCalls++;
+          return {
+            results: [
+              { path: "src/api/login.ts", line: 2, text: `${pattern}();` },
+            ],
+            truncated: false,
+            version,
+            ...(scoped ? { scope } : {}),
+          };
+        },
+      },
+    );
+    const first = await remoteLarge.dispatch("search", { pattern: "refresh" });
+    const second = await remoteLarge.dispatch("search", { pattern: "refresh" });
+    expect(remoteCalls).toBe(1);
+    expect(first.results).toEqual([
+      { path: "src/api/login.ts", line: 2, text: "refresh();" },
+    ]);
+    expect(second).toEqual(first);
+
+    // 3) Broad Worker-side search skips oversized blobs (>512 KiB) unless scope names exact file path.
+    const bigContent = `${"x".repeat(SEARCH_BLOB_LIMIT + 1024)}\nneedle_inside_blob\n`;
+    const blobSnap: Snapshot = {
+      base: {},
+      head: {
+        "src/small.ts": file("needle_inside_small\n"),
+        "data/acceptance.json": file(bigContent),
+      },
+    };
+    const blobTools = new Tools(
+      blobSnap,
+      graphs,
+      undefined,
+      2,
+      2000,
+      undefined,
+      { maxSearchFileBytes: SEARCH_BLOB_LIMIT },
+    );
+    const broadRes = await blobTools.dispatch("search", {
+      pattern: "needle_inside",
+    });
+    expect(broadRes.results.map((r: any) => r.path)).toEqual(["src/small.ts"]);
+    expect(broadRes.note).toContain("skipped 1 oversized file");
+    const exactRes = await blobTools.dispatch("search", {
+      pattern: "needle_inside_blob",
+      scope: "data/acceptance.json",
+    });
+    expect(exactRes.results.map((r: any) => r.path)).toEqual([
+      "data/acceptance.json",
+    ]);
+  });
+
+  it("streams read_file for files above STREAM_READ_BYTES without calling tree.read", async () => {
+    const line = `${"a".repeat(120)}\n`;
+    const count = Math.ceil((STREAM_READ_BYTES + 4096) / line.length);
+    const big = Array.from(
+      { length: count },
+      (_, i) => `row-${i + 1} ${"a".repeat(120)}`,
+    ).join("\n");
+    const mem = new MemorySnapshot({
+      base: {},
+      head: { "big.json": file(big) },
+    });
+    let wholeReads = 0;
+    const reader = {
+      base: mem.base,
+      head: {
+        ...mem.head,
+        stat: mem.head.stat.bind(mem.head),
+        stream: mem.head.stream.bind(mem.head),
+        list: mem.head.list.bind(mem.head),
+        batches: mem.head.batches.bind(mem.head),
+        sweep: mem.head.sweep.bind(mem.head),
+        many: mem.head.many.bind(mem.head),
+        read: async (entry: any) => {
+          wholeReads++;
+          return mem.head.read(entry);
+        },
+      },
+    };
+    const t = new Tools(reader, graphs, undefined);
+    const slice = await t.dispatch("read_file", {
+      path: "big.json",
+      version: "head",
+      line_start: 10,
+      line_end: 12,
+    });
+    expect(wholeReads).toBe(0);
+    expect(slice).toContain("10: row-10 ");
+    expect(slice).toContain("12: row-12 ");
+    await expect(
+      t.dispatch("read_file", {
+        path: "big.json",
+        version: "head",
+        line_start: count + 50,
+      }),
+    ).rejects.toThrow(/past its end/);
   });
 });

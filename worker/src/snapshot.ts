@@ -12,6 +12,9 @@ export const SYMLINK = 0o120000;
 export const MODES = [0o100644, 0o100755, SYMLINK];
 // Contents above this size are stored alone and read as streams, never whole.
 export const LARGE = 8 * 1024 * 1024;
+// Files above this size are streamed line-by-line by `read_file` and never
+// cached in the isolate LRU, avoiding 128 MiB OOMs under concurrent voters.
+export const STREAM_READ_BYTES = 512 * 1024;
 // One scan batch: the contents a consumer holds at a time. The Worker isolate
 // has 128 MiB for every review it serves, so a batch is a few MiB, not the tree.
 export const BATCH_BYTES = 2 * 1024 * 1024;
@@ -172,6 +175,8 @@ export interface SnapshotReader {
   head: TreeReader;
   /** The request budget its reads count against, when it has one. */
   requests?: Requests;
+  /** Manifest metadata when backed by a sealed R2 snapshot. */
+  readonly index?: ManifestIndex;
 }
 /** The entries of the paths that exist, by path. */
 export async function entriesOf(
@@ -252,10 +257,7 @@ export async function textsOf(
     const group = entries.slice(start, end);
     const bytes = await tree.many(group);
     for (const [i, entry] of group.entries())
-      texts.set(
-        entry.path,
-        decodeText(bytes[i] ?? (await tree.read(entry))),
-      );
+      texts.set(entry.path, decodeText(bytes[i] ?? (await tree.read(entry))));
     start = end;
   }
   return texts;
@@ -570,7 +572,9 @@ export class StoredSnapshot implements SnapshotReader {
         })
       ).arrayBuffer(),
     );
-    this.contents.set(key, bytes, bytes.length);
+    if (bytes.length <= STREAM_READ_BYTES) {
+      this.contents.set(key, bytes, bytes.length);
+    }
     return bytes;
   }
   private async stream(entry: Entry): Promise<ReadableStream<Uint8Array>> {
@@ -788,7 +792,9 @@ export class StoredSnapshot implements SnapshotReader {
           run.end = Math.max(run.end, end);
           run.entries.push(entry);
         } else
-          runs.push((run = { pack, start: entry.offset, end, entries: [entry] }));
+          runs.push(
+            (run = { pack, start: entry.offset, end, entries: [entry] }),
+          );
       }
     }
     return runs;
