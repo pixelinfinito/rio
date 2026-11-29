@@ -68,6 +68,10 @@ pub struct Deployment {
     /// `PROMPT_CACHE` and `PROMPT_LAYOUT`. Unset settings leave them unset.
     #[serde(skip_serializing_if = "PromptSettings::is_empty")]
     pub prompt: PromptSettings,
+    /// Endpoint URL deployed by this `[deployment]` record, used so switching
+    /// `[endpoint].url` manually never forwards this deployment's stored token.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint_url: Option<String>,
 }
 /// `[deployment.prompt]`: comma lists, validated with the Worker's value sets.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
@@ -142,6 +146,7 @@ impl Default for Deployment {
             council_vendors: Vec::new(),
             pending: None,
             prompt: PromptSettings::default(),
+            endpoint_url: None,
         }
     }
 }
@@ -638,13 +643,31 @@ pub fn endpoint_token(directory: &Path, endpoint: &str) -> Result<Option<String>
     if configured_url(&value) != Some(endpoint) {
         return Ok(None);
     }
+    // `rio init --endpoint --token-stdin` stores the client token beside the
+    // configuration and removes it when the endpoint changes, so when present
+    // it belongs to exactly this URL (even if a prior `[deployment]` section
+    // is preserved in `config.toml`).
+    if let Ok(token) = std::fs::read_to_string(directory.join("credentials")) {
+        let trimmed = token.trim().to_owned();
+        if !trimmed.is_empty() {
+            return Ok(Some(trimmed));
+        }
+    }
     let Some(deployment) = value.get("deployment") else {
-        // `rio init --endpoint --token-stdin` stores the client token beside the
-        // configuration and removes it when the endpoint changes, so it belongs
-        // to exactly this URL.
-        return Ok(std::fs::read_to_string(directory.join("credentials")).ok());
+        return Ok(None);
     };
     let deployment: Deployment = deployment.clone().try_into()?;
+    // Only return the deployment's stored token when `endpoint` matches this
+    // deployment's own URL — switching `[endpoint].url` manually preserves
+    // `[deployment]` metadata without forwarding its credential elsewhere.
+    let matches_deployment = match (&deployment.endpoint_url, &deployment.workers_subdomain) {
+        (Some(url), _) => url == endpoint,
+        (None, Some(sub)) => endpoint == format!("https://{}.{sub}.workers.dev", deployment.name),
+        (None, None) => false,
+    };
+    if !matches_deployment {
+        return Ok(None);
+    }
     Ok(Secrets::load(directory, &deployment)?
         .0
         .remove("RIO_API_TOKEN"))
@@ -1399,9 +1422,30 @@ impl Deployer {
                     .collect::<Vec<_>>(),
             )
         {
+            let provider_kind = if secrets.0.contains_key("OPENROUTER_API_KEY") {
+                crate::models::CatalogProvider::OpenRouter
+            } else if secrets.0.contains_key("OPENAI_API_KEY") {
+                crate::models::CatalogProvider::OpenAi
+            } else {
+                crate::models::CatalogProvider::Anthropic
+            };
+            let catalog_svc = crate::models::ModelCatalogService::new(&directory);
+            let catalog = catalog_svc.load_cached_or_curated(&provider_kind);
+            let chosen_default = crate::models::prompt_model_searchable(
+                "Reviewing model",
+                &defaults.default,
+                &catalog,
+                None,
+            )?;
+            let chosen_verifier = crate::models::prompt_model_searchable(
+                "Verifying model",
+                &defaults.verifier,
+                &catalog,
+                Some(&chosen_default),
+            )?;
             let chosen = ProfileModels {
-                default: prompt_model("Reviewing model", &defaults.default)?,
-                verifier: prompt_model("Verifying model", &defaults.verifier)?,
+                default: chosen_default,
+                verifier: chosen_verifier,
             };
             if chosen.default != defaults.default || chosen.verifier != defaults.verifier {
                 models = Some(chosen);
@@ -1977,6 +2021,20 @@ impl Deployer {
             };
             rio_engine::atomic_write(&default_profile, profile.as_bytes())?;
             self.profile_written = true;
+        } else if let Some(models) = &self.models {
+            // Honor explicit model choices by updating `models.default`/`verifier`
+            // in the existing personal default profile while preserving all other fields.
+            let existing = std::fs::read_to_string(&default_profile)?;
+            let updated = rio_profile::update_profile_models(
+                &existing,
+                Some(&models.default),
+                Some(&models.verifier),
+            )
+            .map_err(|e| anyhow::anyhow!("updating {}: {e}", default_profile.display()))?;
+            if updated != existing {
+                rio_engine::atomic_write(&default_profile, updated.as_bytes())?;
+                self.profile_written = true;
+            }
         }
         self.say(
             "workers-dev",
@@ -1996,20 +2054,6 @@ impl Deployer {
 /// The built-in model profile as the deployment's default, with its models.
 /// One voter for a risk needs a verifier that is another model than the
 /// agent's, so one model for both keeps every voter.
-/// Ask for a model route on the terminal; an empty answer keeps the default.
-fn prompt_model(label: &str, default: &str) -> Result<String> {
-    eprint!("{label} [{default}]: ");
-    io::stderr().flush()?;
-    let mut answer = String::new();
-    io::stdin().read_line(&mut answer)?;
-    let answer = answer.trim();
-    ensure!(
-        !answer.contains(char::is_whitespace),
-        "a model route has no spaces"
-    );
-    Ok(if answer.is_empty() { default } else { answer }.to_owned())
-}
-
 fn model_profile(default: &str, verifier: &str) -> String {
     let profile = include_str!("../../../modules/profiles/openrouter.yaml")
         .replace("name: rio/openrouter", "name: rio-default")
@@ -2105,7 +2149,11 @@ fn save_choices(directory: &Path, deployment: &Deployment, endpoint: Option<&str
     let table = value
         .as_table_mut()
         .context("configuration must be a TOML table")?;
-    table.insert("deployment".into(), toml::Value::try_from(deployment)?);
+    let mut stored = deployment.clone();
+    if let Some(url) = endpoint {
+        stored.endpoint_url = Some(url.to_owned());
+    }
+    table.insert("deployment".into(), toml::Value::try_from(&stored)?);
     if let Some(endpoint) = endpoint {
         table.insert(
             "endpoint".into(),
@@ -3602,5 +3650,49 @@ mod tests {
             assert_eq!(resolved.profile.verify.voters, 3);
             assert_eq!(resolved.profile.verify.risk_voters, Some(risk_voters));
         }
+    }
+
+    #[test]
+    fn endpoint_token_prefers_credentials_file_even_when_deployment_is_present() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[endpoint]\nurl = \"https://rio.example.workers.dev\"\n[deployment]\naccount_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nworker_name = \"rio\"\n",
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("credentials"), "tok-from-file\n").unwrap();
+        let token = endpoint_token(dir.path(), "https://rio.example.workers.dev").unwrap();
+        assert_eq!(token.as_deref(), Some("tok-from-file"));
+    }
+
+    #[test]
+    fn endpoint_token_never_forwards_deployment_secret_to_different_endpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let dep = Deployment {
+            account_id: Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into()),
+            workers_subdomain: Some("oldteam".into()),
+            credential_store: CredentialStore::File,
+            ..Deployment::default()
+        };
+        let mut secrets = Secrets::default();
+        secrets
+            .0
+            .insert("RIO_API_TOKEN".into(), "old-deployment-secret".into());
+        secrets.save(dir.path(), &dep).unwrap();
+        save_choices(dir.path(), &dep, Some("https://rio.oldteam.workers.dev")).unwrap();
+        assert_eq!(
+            endpoint_token(dir.path(), "https://rio.oldteam.workers.dev")
+                .unwrap()
+                .as_deref(),
+            Some("old-deployment-secret")
+        );
+        // Switching `[endpoint].url` manually preserves `[deployment]` but MUST NOT
+        // forward the old deployment's token to the new endpoint.
+        crate::connect_endpoint_in(dir.path(), "https://new.example.com".into(), None).unwrap();
+        assert!(
+            endpoint_token(dir.path(), "https://new.example.com")
+                .unwrap()
+                .is_none()
+        );
     }
 }

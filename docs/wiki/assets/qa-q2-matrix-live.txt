@@ -37,4 +37,4 @@
                         │                                                                                               
                         │                                                                                               
  ███████████████████████████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 11/20 · ~2m50s left · $0.17 
- ↑↓←→ cell   ⏎ open cell  l follow log  p pause queue  c cancel cell  ^C stop, keep partial  ? help                     
+ ↑↓←→ cell   ⏎ open cell  f follow log  p pause queue  c cancel cell  ^C stop, keep partial  ? help                     

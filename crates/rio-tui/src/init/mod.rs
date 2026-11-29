@@ -46,7 +46,9 @@ mod configure;
 mod connect;
 mod deployed;
 mod deploying;
+mod hub;
 mod mode;
+mod repo_init;
 mod widgets;
 
 use std::sync::{Arc, Mutex};
@@ -57,12 +59,30 @@ pub use configure::Configure;
 pub use connect::ConnectExisting;
 pub use deployed::Deployed;
 pub use deploying::{Deploying, Failed};
+pub use hub::InitHub;
 pub use mode::ChooseMode;
+pub use repo_init::RepoInit;
 
 use crate::Screen;
 
 /// I1, the first screen of `rio init` in a terminal.
 pub fn choose_mode(data: InitData) -> Box<dyn Screen> {
+    Box::new(ChooseMode::new(data))
+}
+
+/// State-aware entry point for `rio init` in a terminal:
+/// - `force_repo`: opens the repository profile wizard directly (`rio init --repo`).
+/// - `!force_global && global_configured && repo_root.is_some() && pending.is_none()`:
+///   opens the repository-first `InitHub` instead of prompting for Cloudflare deploy again.
+/// - otherwise: opens global onboarding (`ChooseMode`, with Resume first if `pending` is set).
+pub fn entry(data: InitData, force_repo: bool, force_global: bool) -> Box<dyn Screen> {
+    if force_repo {
+        return Box::new(RepoInit::for_repo(data, "init:write-profile"));
+    }
+    if !force_global && data.global_configured && data.repo_root.is_some() && data.pending.is_none()
+    {
+        return Box::new(InitHub::new(data));
+    }
     Box::new(ChooseMode::new(data))
 }
 
@@ -128,12 +148,74 @@ pub struct InitData {
     pub connect: ConnectData,
     /// Where the screens leave arguments and secrets for the host.
     pub handoff: Handoff,
+    /// Current Git repository root display path, if inside a repo.
+    pub repo_root: Option<String>,
+    /// Whether `.rio/profiles/default.yaml` already exists in the current repo.
+    pub repo_has_default_profile: bool,
+    /// Whether global `config.toml` already has an endpoint or deployment.
+    pub global_configured: bool,
+    /// Configured global endpoint URL, if any.
+    pub existing_endpoint: Option<String>,
+    /// True while async startup probes (`cf`, `docker`, `/accounts`) are still running.
+    pub loading_probes: bool,
 }
 
 impl InitData {
     /// The user config file (`~/.config/rio/config.toml`).
     pub fn config_file(&self) -> String {
         format!("{}/config.toml", self.config_dir)
+    }
+
+    /// Apply async startup preflight results delivered via `"init:preflight"`.
+    pub fn apply_preflight_json(&mut self, value: &serde_json::Value) {
+        self.loading_probes = false;
+        if let Some(checks) = value.get("preflight").and_then(serde_json::Value::as_array) {
+            self.preflight = checks
+                .iter()
+                .filter_map(|c| {
+                    let state = match c.get("state")?.as_str()? {
+                        "ok" => CheckState::Ok,
+                        "failed" => CheckState::Failed,
+                        _ => CheckState::Missing,
+                    };
+                    Some(Check {
+                        state,
+                        text: c.get("text")?.as_str()?.to_owned(),
+                        hint: c
+                            .get("hint")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
+                    })
+                })
+                .collect();
+        }
+        if let Some(accounts) = value.get("accounts").and_then(serde_json::Value::as_array) {
+            let parsed: Vec<Account> = accounts
+                .iter()
+                .filter_map(|a| {
+                    Some(Account {
+                        name: a.get("name")?.as_str()?.to_owned(),
+                        id: a.get("id")?.as_str()?.to_owned(),
+                    })
+                })
+                .collect();
+            if !parsed.is_empty() {
+                let saved_id = self
+                    .configure
+                    .accounts
+                    .get(self.configure.account)
+                    .map(|a| a.id.clone());
+                self.configure.accounts = parsed;
+                if let Some(id) = saved_id {
+                    self.configure.account = self
+                        .configure
+                        .accounts
+                        .iter()
+                        .position(|a| a.id == id)
+                        .unwrap_or(0);
+                }
+            }
+        }
     }
 }
 
@@ -184,16 +266,32 @@ pub enum Provider {
     OpenRouter,
     OpenAi,
     Anthropic,
+    Custom,
 }
 
 impl Provider {
-    pub const ALL: [Provider; 3] = [Provider::OpenRouter, Provider::OpenAi, Provider::Anthropic];
+    pub const ALL: [Provider; 4] = [
+        Provider::OpenRouter,
+        Provider::OpenAi,
+        Provider::Anthropic,
+        Provider::Custom,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Provider::OpenRouter => "OpenRouter",
             Provider::OpenAi => "OpenAI",
             Provider::Anthropic => "Anthropic",
+            Provider::Custom => "Custom",
+        }
+    }
+
+    pub fn catalog_key(self) -> &'static str {
+        match self {
+            Provider::OpenRouter => "openrouter",
+            Provider::OpenAi => "openai",
+            Provider::Anthropic => "anthropic",
+            Provider::Custom => "custom",
         }
     }
 
@@ -203,6 +301,7 @@ impl Provider {
             Provider::OpenRouter => "OPENROUTER_API_KEY",
             Provider::OpenAi => "OPENAI_API_KEY",
             Provider::Anthropic => "ANTHROPIC_API_KEY",
+            Provider::Custom => "AI_GATEWAY_PROVIDER_KEY_CUSTOM",
         }
     }
 
@@ -219,6 +318,42 @@ impl Provider {
                 "anthropic/claude-haiku-4-5-20251001",
                 "anthropic/claude-haiku-4-5-20251001",
             ),
+            Provider::Custom => ("custom-gateway/model", "custom-gateway/model"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CustomProtocol {
+    #[default]
+    OpenAi,
+    Anthropic,
+}
+
+impl CustomProtocol {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CustomProtocol::OpenAi => "openai",
+            CustomProtocol::Anthropic => "anthropic",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustomProviderForm {
+    pub slug: String,
+    pub protocol: CustomProtocol,
+    pub base_url: String,
+    pub prompt_cache_breakpoints: bool,
+}
+
+impl CustomProviderForm {
+    pub fn key_env_name(&self) -> String {
+        let slug = self.slug.trim().to_ascii_uppercase().replace('-', "_");
+        if slug.is_empty() {
+            "AI_GATEWAY_PROVIDER_KEY_CUSTOM".into()
+        } else {
+            format!("AI_GATEWAY_PROVIDER_KEY_{slug}")
         }
     }
 }
@@ -260,6 +395,12 @@ pub struct ConfigureData {
     pub scopes: Vec<String>,
     /// The last dry-run plan, if one was made.
     pub plan: Option<Plan>,
+    /// Initial reviewer model (from existing personal `default.yaml`, or provider default).
+    pub reviewer: String,
+    /// Initial verifier model (from existing personal `default.yaml`, or provider default).
+    pub verifier: String,
+    /// Custom AI Gateway provider form defaults (when `Provider::Custom` is selected).
+    pub custom_provider: CustomProviderForm,
 }
 
 /// The dry-run plan (`rio deploy --dry-run`): what deploying would create.

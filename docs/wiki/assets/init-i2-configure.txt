@@ -5,7 +5,7 @@
   ( ) Personal                                         88b0…19cd  │                                                     
                                                                   │ + Worker             rio                    create  
   NAME                                                            │ + ReviewWorkflow     rio-review             create  
-   rio▏                 prefix · rio-team for 2nd install         │ + MigrationWorkflow  rio-migrate            create  
+   rio                  prefix · rio-team for 2nd install         │ + MigrationWorkflow  rio-migrate            create  
                                                                   │ + D1 database        rio                    create  
   RUNNER                                                          │ + R2 bucket          rio-artifacts          create  
    Cloudflare Sandbox   Self-hosted Docker                        │ + Queue              rio-jobs               create  
@@ -13,10 +13,10 @@
   copies ghcr.io/pixelinfinito/rio-runner:0.2.0 to your registry  │ + Gateway token      AI Gateway Run         create  
                                                                   │ + Sandbox app        rio · standard-4       create  
   MODEL PROVIDER                                                  │ + workers.dev route  rio.pixel-labs         create  
-   OpenRouter   OpenAI   Anthropic                                │                                                     
-  key   ••••••••••••••••••••••••••••••           ✓ echo off       │ BINDINGS                                            
-  reviews   openrouter/anthropic/claude-opus-5.5                  │ DB · ARTIFACTS · REVIEWS · MIGRATIONS               
-  verifies  openrouter/openai/gpt-6.1-sol                         │ JOBS · SANDBOX                                      
+   OpenRouter   OpenAI   Anthropic   Custom                       │                                                     
+  key   ••••••••••••••••••••••••••••••         ✓ echo off         │ BINDINGS                                            
+  reviews   openrouter/anthropic/claude-opus-5.5    ⏎ search      │ DB · ARTIFACTS · REVIEWS · MIGRATIONS               
+  verifies  openrouter/openai/gpt-6.1-sol           ⏎ search      │ JOBS · SANDBOX                                      
                                                                   │                                                     
   CREDENTIALS                                                     │ TOKEN SCOPES · cf auth scopes                       
   (•) OS keychain       default                                   │ ✓ account read                                      
@@ -37,4 +37,4 @@
                                                                   │                                                     
    ⏎ deploy    p plan JSON   s save choices for --from            │                                                     
                                                                   │                                                     
- tab section  ↑↓ select  ←→ option  ⏎ deploy  p plan  esc back                                                          
+ tab section  ↑↓ select  ←→ option  ⏎ next/search/deploy  p plan  esc back                                              

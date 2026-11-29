@@ -70,6 +70,8 @@ Codes depend on the command. A nonzero review exit may indicate findings or inco
 | `rio profile list` | [Adjust checks with profiles](profiles.md#rio-profile-list) |
 | `rio profile show` | [Adjust checks with profiles](profiles.md#rio-profile-show) |
 | `rio profile validate` | [Adjust checks with profiles](profiles.md#rio-profile-validate) |
+| `rio profile init` | [Adjust checks with profiles](profiles.md#rio-profile-init) |
+| `rio profile models` | [Adjust checks with profiles](profiles.md#rio-profile-models) |
 | `rio doctor` | [Diagnose tools and readiness](doctor.md#rio-doctor) |
 | `rio init` | [Add AI review: connect or deploy](hosting.md#rio-init) |
 | `rio deploy` | [Add AI review: connect or deploy](hosting.md#rio-deploy) |

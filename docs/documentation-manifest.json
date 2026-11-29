@@ -86,7 +86,7 @@
         "en": "749ae0ec41d389196a112096f45c75ec4411b17e20ee998fb598685963f9f168",
         "pt-BR": "948d927c58434aeb185fa2404f27a5246c07b63f4e23efe01aadf7e9ca77e57d"
       },
-      "source_review": "1e87dd3a9a4119736a88f1e5accd5c7ee52b8a3ead3716e0eec1a3805d9bc4a7"
+      "source_review": "09536e1cf0d89a1038b38213696dc921f1a1f1019f82073683bca869d51a57b0"
     },
     {
       "id": "doctor",
@@ -123,7 +123,7 @@
         "en": "b522ed68c9b1c1bc5866b40eb66687690b66d1223270ce17628b858e567fe195",
         "pt-BR": "603dbb801e6718cd427325d9218a982d47786435ef8fc92214e1ba4da2ab9cd2"
       },
-      "source_review": "50b454948cb7a9421ea07cacb5cf548b962bf3b5350e063220a65b5125420815"
+      "source_review": "63f051f89cb45da5824a4acd62599608ab53aa6f71a120c2abb2261106a72755"
     },
     {
       "id": "results",
@@ -197,7 +197,7 @@
         "en": "434550a84b24e7a62173d87e16b1b6c5163eb598c0e5427a325019bc15264b2c",
         "pt-BR": "5fd2803f97f150e94bfb53923f0c7ea7af19096abd3036497485981dcbc314f0"
       },
-      "source_review": "f3afd51adc9205702b0dfb8f68c37c62525685f2d05e14510c5670501b0c97b9"
+      "source_review": "bf2d3fe66d7b9010e684ea88a99ed276968a44154d7fb52b13bf2be183f65109"
     },
     {
       "id": "profiles",
@@ -212,7 +212,9 @@
         "rio profile",
         "rio profile list",
         "rio profile show",
-        "rio profile validate"
+        "rio profile validate",
+        "rio profile init",
+        "rio profile models"
       ],
       "sources": [
         "crates/rio-profile/src/lib.rs",
@@ -237,10 +239,10 @@
       ],
       "kind": "guide",
       "translation_review": {
-        "en": "2a15500593c965e7035e7846235036c5b32c390656a033d2a93d1add0c2c5721",
-        "pt-BR": "188dd103ee0a84270acbf4abf9e5f09fde37adeda63c0dfe8ece3cee15a8c6ee"
+        "en": "a4f90cbff07eba9c905ba354b0ac02b471d038a7ece90e28934b6c79e30ea296",
+        "pt-BR": "9dab900009b60f3709772107b0a94323d89820e9e7762f23a7361ab7e7990111"
       },
-      "source_review": "7c000ebf68318f0c177769ecdd522cdf5627eece851e1dedff96d6f50736566b"
+      "source_review": "293ad32e525ec8d2e0c4d112c7f0e920b6207f1b5795cfc6b21b661904874c58"
     },
     {
       "id": "configuration",
@@ -274,7 +276,7 @@
         "en": "1c120708a99757dd3eb7c908fda163d7439972ff4041798050a9fc753011cb27",
         "pt-BR": "f4f8529fa98ad5a53bd2752890341fc58ea49dd78d2806ab62a9941cc01f48ec"
       },
-      "source_review": "88af771b2bfe10602d56d0b8b243d1ba0bf847fcf13a6872beec62213f6fa934"
+      "source_review": "8484fa290e275218c9d33225c06fa8b29689590d05a596285e7f204ec393953b"
     },
     {
       "id": "hosting",
@@ -312,10 +314,10 @@
       ],
       "kind": "guide",
       "translation_review": {
-        "en": "3e49b904970fd31b6b0dd2fba9c5857747404707e47102e265c0aa24fade066f",
-        "pt-BR": "fd964662c575e51bbb4618f32f366bba639cf409254e26feef7d54e22f171282"
+        "en": "41078db38fe3a04d5c04714a378819ac2a8d7975aedd37038302c5950255ecd1",
+        "pt-BR": "b2d62402059bb2a4ac6abc6130049d634796f2e52ad364342b3343cd2c97a288"
       },
-      "source_review": "226f466d323e3476411d7006adf40aa4665133e21c070d1533442ff5c35fe02e"
+      "source_review": "705e17247e9eb23f854781da32f7d0c995d0c950dbf29b54218754763d9b25ca"
     },
     {
       "id": "providers",
@@ -1052,8 +1054,8 @@
       "screenshots": [],
       "kind": "reference",
       "translation_review": {
-        "en": "7b606b8629d1ffe8285b3faad3fab96cc9720dc636e97f8f205e35121db6996d",
-        "pt-BR": "72ff3499e18b6e4b5b3753117f7e82137e62489cc7132bdb109763eb012f916b"
+        "en": "441813596640b365db4d6284c2ac034be4266ff9a4575123f84801cb555d1b73",
+        "pt-BR": "d73a6f3b4efc659e804e6045fc2fc096206886b7e234d8c09cafc9066621da4e"
       },
       "source_review": "a04d1861775654b4419f861406b221fc94bc6d5be931a66d409ad6e67ad2d9ed"
     },

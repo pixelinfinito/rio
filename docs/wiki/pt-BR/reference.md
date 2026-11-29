@@ -70,6 +70,8 @@ Os códigos dependem do comando. Uma saída diferente de zero na revisão pode i
 | `rio profile list` | [Ajuste verificações com perfis](profiles.md#rio-profile-list) |
 | `rio profile show` | [Ajuste verificações com perfis](profiles.md#rio-profile-show) |
 | `rio profile validate` | [Ajuste verificações com perfis](profiles.md#rio-profile-validate) |
+| `rio profile init` | [Ajuste verificações com perfis](profiles.md#rio-profile-init) |
+| `rio profile models` | [Ajuste verificações com perfis](profiles.md#rio-profile-models) |
 | `rio doctor` | [Diagnostique ferramentas e preparação](doctor.md#rio-doctor) |
 | `rio init` | [Adicione revisão por IA: conecte ou implante](hosting.md#rio-init) |
 | `rio deploy` | [Adicione revisão por IA: conecte ou implante](hosting.md#rio-deploy) |

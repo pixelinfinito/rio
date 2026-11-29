@@ -282,6 +282,7 @@ impl Screen for Deployed {
         }
         match key.code {
             KeyCode::Enter => Action::Effect(Effect::Step("init:first-review".into())),
+            KeyCode::Char('i') => Action::Effect(Effect::Step("init:repo-setup".into())),
             KeyCode::Char('c') => Action::Effect(Effect::Copy(self.done.endpoint.clone())),
             KeyCode::Char('l') => {
                 self.log = Some(LogView::new("deployment", self.deploy.log.clone()));
@@ -291,8 +292,7 @@ impl Screen for Deployed {
                 Some((_, _, _, copied)) => Action::Effect(Effect::Copy(copied)),
                 None => Action::None,
             },
-            // The deployment is done: nothing to go back to.
-            KeyCode::Esc => Action::Many(vec![]),
+            KeyCode::Esc => Action::Pop,
             _ => Action::None,
         }
     }

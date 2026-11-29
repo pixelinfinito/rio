@@ -167,16 +167,72 @@ impl Shared {
     }
 }
 
-/// The start screen's data: the repository, the three change selections, the
-/// profile and presets, and the doctor preflight. `Err` when the repository or
-/// the configuration cannot be read (the streaming path reports why).
-pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
+/// Parameters needed to run `rio review`'s start-screen probes in the background.
+#[derive(Clone)]
+pub struct ProbeArgs {
+    pub profile: Option<String>,
+    pub base: String,
+    pub offline: bool,
+    pub staged: bool,
+    pub has_base_flag: bool,
+}
+
+impl ProbeArgs {
+    pub fn from_review(args: &ReviewArgs) -> Self {
+        Self {
+            profile: args.profile.clone(),
+            base: args
+                .selection
+                .base
+                .clone()
+                .unwrap_or_else(|| "origin/main".into()),
+            offline: args.offline,
+            staged: args.selection.staged,
+            has_base_flag: args.selection.base.is_some(),
+        }
+    }
+}
+
+/// Fast, non-blocking initial data for `StartScreen` (<15ms: no JSON schema
+/// compilation, no `loader.list()`/`loader.load()`, no `select()` diffs, and no
+/// `preflight()` tool probes). Background probes run via [`spawn_start_probes`].
+pub fn start_data_fast(args: &ReviewArgs) -> Result<StartData, ()> {
     let cwd = std::env::current_dir().map_err(|_| ())?;
     let repo = GixRepo::discover(&cwd).map_err(|_| ())?;
     let config = MachineConfig::load(repo.root()).map_err(|_| ())?;
-    let profile = crate::loader(Some(repo.root().into()), &config, cwd.clone())
-        .load(args.profile.as_deref())
-        .map_err(|_| ())?;
+    let repo_default = repo.root().join(".rio/profiles/default.yaml").exists();
+    let personal_default = config.config_dir.join("profiles/default.yaml").exists();
+    let online = config.endpoint_url.is_some() && !args.offline;
+    let chosen = match &args.profile {
+        Some(given) => given.clone(),
+        None if repo_default || personal_default => "default".into(),
+        None => "rio/base".into(),
+    };
+    let mut profiles = vec![chosen.clone()];
+    if chosen != "rio/base" {
+        profiles.push("rio/base".into());
+    }
+    let profile_source =
+        if repo_default && (args.profile.is_none() || args.profile.as_deref() == Some("default")) {
+            ".rio/profiles/default.yaml".into()
+        } else if personal_default
+            && (args.profile.is_none() || args.profile.as_deref() == Some("default"))
+        {
+            format!("{}/profiles/default.yaml", config.config_dir.display())
+        } else if args.profile.as_deref() == Some("default") && !repo_default && !personal_default {
+            "missing (.rio/profiles/default.yaml)".into()
+        } else {
+            "loading…".into()
+        };
+    let profile_sources = vec![(chosen.clone(), profile_source.clone())];
+    let missing_default_profile = match args.profile.as_deref() {
+        Some("default") => !repo_default && !personal_default,
+        None => online && !repo_default && !personal_default,
+        _ => false,
+    };
+    let invalid_profile_error = None;
+    let (agents, quorum) = (Vec::new(), 3u32);
+
     let branch = repo
         .branch()
         .ok()
@@ -187,38 +243,32 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
         .base
         .clone()
         .unwrap_or_else(|| "origin/main".into());
-    let mut changes = Vec::new();
-    for (kind, selection, description) in [
-        (
-            SelectionKind::Branch,
-            Selection::Branch {
-                reference: base.clone(),
-            },
-            format!("vs merge base of {base}"),
-        ),
-        (
-            SelectionKind::WorkingTree,
-            Selection::WorkingTree,
-            "tree + staged + untracked vs HEAD".to_owned(),
-        ),
-        (
-            SelectionKind::Staged,
-            Selection::Staged,
-            "index vs HEAD".to_owned(),
-        ),
-    ] {
-        changes.push(match select(&repo, selection) {
-            Ok(set) => shown(kind, description, &set),
-            Err(error) => ShownChanges {
-                kind,
-                description: format!("unavailable: {}", redact(&format!("{error:#}"))),
-                files: 0,
-                added: 0,
-                removed: 0,
-                listed: Vec::new(),
-            },
-        });
-    }
+    let changes = vec![
+        ShownChanges {
+            kind: SelectionKind::Branch,
+            description: format!("vs merge base of {base} (loading…)"),
+            files: 0,
+            added: 0,
+            removed: 0,
+            listed: Vec::new(),
+        },
+        ShownChanges {
+            kind: SelectionKind::WorkingTree,
+            description: "tree + staged + untracked vs HEAD (loading…)".into(),
+            files: 0,
+            added: 0,
+            removed: 0,
+            listed: Vec::new(),
+        },
+        ShownChanges {
+            kind: SelectionKind::Staged,
+            description: "index vs HEAD (loading…)".into(),
+            files: 0,
+            added: 0,
+            removed: 0,
+            listed: Vec::new(),
+        },
+    ];
     let selection = if args.selection.staged {
         SelectionKind::Staged
     } else if args.selection.base.is_some() {
@@ -226,39 +276,6 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
     } else {
         SelectionKind::WorkingTree
     };
-    // `--profile` takes a reference: a built-in or personal profile's name,
-    // or the profile's file when its name would find another.
-    let loader = crate::loader(Some(repo.root().into()), &config, cwd);
-    let listed = loader.list().unwrap_or_default();
-    let reference = |p: &rio_profile::ProfileSummary| match &p.source {
-        rio_profile::ProfileSource::BuiltIn(_) => p.name.clone(),
-        source => loader.reference(source),
-    };
-    let profiles: Vec<String> = listed.iter().map(reference).collect();
-    let chosen = match &args.profile {
-        Some(given) => given.clone(),
-        None => listed
-            .iter()
-            .find(|p| p.is_default)
-            .map(reference)
-            .unwrap_or_default(),
-    };
-    let agents: Vec<String> = profile
-        .profile
-        .steps
-        .iter()
-        .filter(|step| step.uses.starts_with("rio/agents@"))
-        .flat_map(|step| {
-            step.options["agents"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|a| a.as_object().and_then(|o| o.keys().next().cloned()))
-                .collect::<Vec<_>>()
-        })
-        .collect();
-    let quorum = profile.profile.verify.voters;
-    let online = config.endpoint_url.is_some() && !args.offline;
     let presets = [
         ("quick", "triage + 1 agent"),
         ("standard", "triage + agents + quorum"),
@@ -282,7 +299,6 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
             _ => "standard",
         }
     };
-    let (roots, warnings) = preflight(&repo, &config, &profile, args).await;
     let mut machine = vec![MachineCheck {
         state: MachineState::Ok,
         text: format!(
@@ -313,6 +329,7 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
         Some(rest) if !home.is_empty() => format!("~{rest}"),
         _ => shown_root,
     };
+    let suggested_models = crate::personal_default_models(&config.config_dir);
     Ok(StartData {
         repository,
         branch,
@@ -322,7 +339,7 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
         selection,
         profiles,
         profile: chosen,
-        profile_source: profile.chain.first().cloned().unwrap_or_default(),
+        profile_source,
         presets,
         preset: preset.into(),
         since_last: args.since_last,
@@ -330,11 +347,169 @@ pub async fn start_data(args: &ReviewArgs) -> Result<StartData, ()> {
         since_last_capped: false,
         offline: args.offline,
         show_pre_existing: args.show_pre_existing,
-        roots,
+        roots: Vec::new(),
         machine,
-        warnings,
+        warnings: Vec::new(),
         live_note: String::new(),
+        profile_sources,
+        missing_default_profile,
+        invalid_profile_error,
+        suggested_models,
+        loading: true,
     })
+}
+
+/// Run git diff selections and tool `preflight()` asynchronously after `StartScreen`
+/// has rendered its initial frame, streaming results via `"review:start-refresh"`.
+pub fn spawn_start_probes(runtime: &tokio::runtime::Handle, reply: Sender<Msg>, probe: ProbeArgs) {
+    let reply_catalog = reply.clone();
+    let rt = runtime.clone();
+    std::thread::spawn(move || {
+        rt.block_on(async move {
+            let Ok(cwd) = std::env::current_dir() else {
+                return;
+            };
+            let Ok(repo) = GixRepo::discover(&cwd) else {
+                return;
+            };
+            let Ok(config) = MachineConfig::load(repo.root()) else {
+                return;
+            };
+            let loader = crate::loader(Some(repo.root().into()), &config, cwd.clone());
+            let listed = loader.list().unwrap_or_default();
+            let reference = |p: &rio_profile::ProfileSummary| match &p.source {
+                rio_profile::ProfileSource::BuiltIn(_) => p.name.clone(),
+                source => loader.reference(source),
+            };
+            let profiles: Vec<String> = listed.iter().map(reference).collect();
+            let chosen = match &probe.profile {
+                Some(given) => given.clone(),
+                None => listed
+                    .iter()
+                    .find(|p| p.is_default)
+                    .map(reference)
+                    .unwrap_or_else(|| "rio/base".into()),
+            };
+            let loaded = loader.load(probe.profile.as_deref()).ok();
+            let online = config.endpoint_url.is_some() && !probe.offline;
+            let missing_default_profile = match &loaded {
+                Some(p) => {
+                    online
+                        && probe.profile.is_none()
+                        && !p.profile.models.contains_key("default")
+                        && !repo.root().join(".rio/profiles/default.yaml").exists()
+                }
+                None => probe.profile.as_deref() == Some("default"),
+            };
+            let invalid_profile_error =
+                if loaded.is_none() && repo.root().join(".rio/profiles/default.yaml").exists() {
+                    loader.load(probe.profile.as_deref()).err().map(|e| {
+                        e.to_string()
+                            .lines()
+                            .next()
+                            .unwrap_or("invalid YAML")
+                            .to_owned()
+                    })
+                } else {
+                    None
+                };
+            let mut changes_json = Vec::new();
+            for (kind, selection, description) in [
+                (
+                    "branch",
+                    Selection::Branch {
+                        reference: probe.base.clone(),
+                    },
+                    format!("vs merge base of {}", probe.base),
+                ),
+                (
+                    "working_tree",
+                    Selection::WorkingTree,
+                    "tree + staged + untracked vs HEAD".to_owned(),
+                ),
+                ("staged", Selection::Staged, "index vs HEAD".to_owned()),
+            ] {
+                let entry = match select(&repo, selection) {
+                    Ok(set) => {
+                        let s = shown(SelectionKind::WorkingTree, description, &set);
+                        serde_json::json!({
+                            "kind": kind,
+                            "description": s.description,
+                            "files": s.files,
+                            "added": s.added,
+                            "removed": s.removed,
+                            "listed": s.listed.into_iter().map(|f| serde_json::json!({
+                                "status": f.status.to_string(),
+                                "path": f.path,
+                                "added": f.added,
+                                "removed": f.removed,
+                            })).collect::<Vec<_>>(),
+                        })
+                    }
+                    Err(error) => serde_json::json!({
+                        "kind": kind,
+                        "description": format!("unavailable: {}", redact(&format!("{error:#}"))),
+                        "files": 0,
+                        "added": 0,
+                        "removed": 0,
+                        "listed": [],
+                    }),
+                };
+                changes_json.push(entry);
+            }
+            let dummy_args = ReviewArgs {
+                selection: crate::SelectionArgs {
+                    staged: probe.staged,
+                    base: probe.has_base_flag.then_some(probe.base.clone()),
+                },
+                offline: probe.offline,
+                ..ReviewArgs::default()
+            };
+            let (roots, warnings) = match &loaded {
+                Some(prof) => preflight(&repo, &config, prof, &dummy_args).await,
+                None => (Vec::new(), Vec::new()),
+            };
+            let roots_json: Vec<serde_json::Value> = roots
+                .into_iter()
+                .map(|r| {
+                    serde_json::json!({
+                        "root": r.root,
+                        "language": r.language,
+                        "lockfile": r.lockfile,
+                        "lockfile_matches": r.lockfile_matches,
+                        "tools": r.tools.into_iter().map(|t| serde_json::json!({
+                            "name": t.name,
+                            "version": t.version,
+                            "role": t.role,
+                        })).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            let profile_sources_json: Vec<serde_json::Value> = listed
+                .iter()
+                .map(|p| serde_json::json!([reference(p), p.source.label()]))
+                .collect();
+            let profile_source = loaded
+                .as_ref()
+                .and_then(|p| p.sources.first().map(|s| s.label()))
+                .unwrap_or_else(|| chosen.clone());
+            let _ = reply.send(Msg::Done(Outcome::Value(
+                "review:start-refresh".into(),
+                serde_json::json!({
+                    "profiles": profiles,
+                    "profile_sources": profile_sources_json,
+                    "profile": chosen,
+                    "profile_source": profile_source,
+                    "missing_default_profile": missing_default_profile,
+                    "invalid_profile_error": invalid_profile_error,
+                    "changes": changes_json,
+                    "roots": roots_json,
+                    "warnings": warnings,
+                }),
+            )));
+        });
+    });
+    super::init::spawn_catalog_fetch(runtime, reply_catalog, "all".into());
 }
 
 /// Files and line counts of a selection, the first six listed.
@@ -1096,6 +1271,35 @@ impl rio_tui::terminal::Host for ReviewHost {
                     }
                 }
                 "review:doctor" => self.ok("run `rio doctor` for the full preflight"),
+                other if other.starts_with("review:write-profile:") => {
+                    let payload = other.trim_start_matches("review:write-profile:");
+                    match super::init::write_profile_from_json(payload) {
+                        Ok((path, default_model, verifier_model)) => {
+                            let _ = self.reply.send(Msg::Done(Outcome::Value(
+                                "review:profile-written".into(),
+                                serde_json::json!({
+                                    "path": path,
+                                    "default_model": default_model,
+                                    "verifier_model": verifier_model,
+                                }),
+                            )));
+                            self.ok(format!("created {path}"));
+                            let offline = self.shared.lock().offline;
+                            spawn_start_probes(
+                                &self.runtime,
+                                self.reply.clone(),
+                                ProbeArgs {
+                                    profile: None,
+                                    base: "origin/main".into(),
+                                    offline,
+                                    staged: false,
+                                    has_base_flag: false,
+                                },
+                            );
+                        }
+                        Err(err) => self.failed(&err),
+                    }
+                }
                 other if other.starts_with("qa:rerun:") => {
                     if self.thread.as_ref().is_some_and(|t| !t.is_finished()) {
                         self.failed(
@@ -1123,6 +1327,43 @@ impl rio_tui::terminal::Host for ReviewHost {
                 }
                 other => self.failed(&format!("{other} is not available in this view")),
             },
+            Effect::Fetch(name) if name.starts_with("models:catalog:") => {
+                let key = name.trim_start_matches("models:catalog:").to_owned();
+                super::init::spawn_catalog_fetch(&self.runtime, self.reply.clone(), key);
+            }
+            Effect::Fetch(name) if name.starts_with("review:profile-meta:") => {
+                let profile_ref = name.trim_start_matches("review:profile-meta:").to_owned();
+                let reply = self.reply.clone();
+                std::thread::spawn(move || {
+                    let Ok(cwd) = std::env::current_dir() else {
+                        return;
+                    };
+                    let Ok(repo) = GixRepo::discover(&cwd) else {
+                        return;
+                    };
+                    let Ok(config) = MachineConfig::load(repo.root()) else {
+                        return;
+                    };
+                    let loader = crate::loader(Some(repo.root().into()), &config, cwd);
+                    if let Ok(resolved) = loader.load(Some(&profile_ref)) {
+                        let source = resolved
+                            .sources
+                            .first()
+                            .map(|s| s.label())
+                            .unwrap_or_else(|| profile_ref.clone());
+                        let warnings: Vec<String> =
+                            resolved.warnings.iter().map(ToString::to_string).collect();
+                        let _ = reply.send(Msg::Done(Outcome::Value(
+                            "review:profile-meta".into(),
+                            serde_json::json!({
+                                "profile": profile_ref,
+                                "source": source,
+                                "warnings": warnings,
+                            }),
+                        )));
+                    }
+                });
+            }
             Effect::Fetch(name) if name.starts_with("qa-image:") => {
                 let url = name.trim_start_matches("qa-image:").to_owned();
                 let reply = self.reply.clone();

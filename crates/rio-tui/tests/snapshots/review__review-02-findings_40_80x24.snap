@@ -4,7 +4,7 @@ expression: "common::lines(&draw(&app, 80, 24, Theme::default()))"
 ---
  ▃▅▇▇▇▅▃▃▁▁▁▃ rio  feature/parser-guards → origin/ma…  ✕ exit 1 · 0 fail  2m14s 
                                      │                                          
- Findings 40 · 21/40  sort: policy ▾ │ 00000015 Possible null dereference in p… 
+ Findings 40 · 21/40    sort: policy │ 00000015 Possible null dereference in p… 
 ───────────────────────── ↑ 16 more ─│ [new] [error] [defect] [static_proven]   
   ● 00000011 Possible null de… error │                                          
          src/module17.ts:1    proven │ rule      correctness/null-deref         

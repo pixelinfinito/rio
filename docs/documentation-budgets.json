@@ -1,8 +1,8 @@
 {
   "tokenizer": "o200k_base",
   "tiktoken": "0.12.0",
-  "docs_revision": "80b9f159b4f7edd984becff0bb53fb8ea4f6cb09a490f7706c0cd9683999685d",
-  "payload_bytes": 73114,
+  "docs_revision": "449daded7da8b07d8043c13958371235784667d67700a09c270413e11643757e",
+  "payload_bytes": 74474,
   "measurements": [
     {
       "arguments": [
@@ -10,26 +10,26 @@
         "json"
       ],
       "bytes": 1762,
-      "tokens": 421
+      "tokens": 417
     },
     {
       "arguments": [],
       "bytes": 1114,
-      "tokens": 268
+      "tokens": 265
     },
     {
       "arguments": [
         "list"
       ],
       "bytes": 1114,
-      "tokens": 268
+      "tokens": 265
     },
     {
       "arguments": [
         "installation"
       ],
       "bytes": 2071,
-      "tokens": 475
+      "tokens": 472
     },
     {
       "arguments": [
@@ -38,7 +38,7 @@
         "json"
       ],
       "bytes": 2355,
-      "tokens": 560
+      "tokens": 556
     },
     {
       "arguments": [
@@ -47,7 +47,7 @@
         "install"
       ],
       "bytes": 1053,
-      "tokens": 240
+      "tokens": 237
     },
     {
       "arguments": [
@@ -58,7 +58,7 @@
         "json"
       ],
       "bytes": 1293,
-      "tokens": 314
+      "tokens": 310
     },
     {
       "arguments": [
@@ -67,7 +67,7 @@
         "versions"
       ],
       "bytes": 892,
-      "tokens": 204
+      "tokens": 201
     },
     {
       "arguments": [
@@ -78,7 +78,7 @@
         "json"
       ],
       "bytes": 1128,
-      "tokens": 277
+      "tokens": 273
     },
     {
       "arguments": [
@@ -87,7 +87,7 @@
         "remove"
       ],
       "bytes": 766,
-      "tokens": 179
+      "tokens": 176
     },
     {
       "arguments": [
@@ -98,14 +98,14 @@
         "json"
       ],
       "bytes": 1002,
-      "tokens": 251
+      "tokens": 247
     },
     {
       "arguments": [
         "review"
       ],
       "bytes": 2318,
-      "tokens": 534
+      "tokens": 531
     },
     {
       "arguments": [
@@ -114,7 +114,7 @@
         "json"
       ],
       "bytes": 2600,
-      "tokens": 621
+      "tokens": 617
     },
     {
       "arguments": [
@@ -123,7 +123,7 @@
         "selection"
       ],
       "bytes": 1133,
-      "tokens": 268
+      "tokens": 265
     },
     {
       "arguments": [
@@ -134,7 +134,7 @@
         "json"
       ],
       "bytes": 1372,
-      "tokens": 343
+      "tokens": 339
     },
     {
       "arguments": [
@@ -143,7 +143,7 @@
         "hosted"
       ],
       "bytes": 948,
-      "tokens": 219
+      "tokens": 216
     },
     {
       "arguments": [
@@ -154,7 +154,7 @@
         "json"
       ],
       "bytes": 1187,
-      "tokens": 295
+      "tokens": 291
     },
     {
       "arguments": [
@@ -163,7 +163,7 @@
         "interpret"
       ],
       "bytes": 1031,
-      "tokens": 229
+      "tokens": 226
     },
     {
       "arguments": [
@@ -174,14 +174,14 @@
         "json"
       ],
       "bytes": 1269,
-      "tokens": 303
+      "tokens": 299
     },
     {
       "arguments": [
         "doctor"
       ],
       "bytes": 1763,
-      "tokens": 360
+      "tokens": 357
     },
     {
       "arguments": [
@@ -190,7 +190,7 @@
         "json"
       ],
       "bytes": 2041,
-      "tokens": 448
+      "tokens": 444
     },
     {
       "arguments": [
@@ -199,7 +199,7 @@
         "commands"
       ],
       "bytes": 738,
-      "tokens": 165
+      "tokens": 162
     },
     {
       "arguments": [
@@ -210,7 +210,7 @@
         "json"
       ],
       "bytes": 973,
-      "tokens": 240
+      "tokens": 236
     },
     {
       "arguments": [
@@ -219,7 +219,7 @@
         "recovery"
       ],
       "bytes": 1043,
-      "tokens": 213
+      "tokens": 210
     },
     {
       "arguments": [
@@ -230,7 +230,7 @@
         "json"
       ],
       "bytes": 1279,
-      "tokens": 290
+      "tokens": 286
     },
     {
       "arguments": [
@@ -239,7 +239,7 @@
         "exits"
       ],
       "bytes": 650,
-      "tokens": 140
+      "tokens": 137
     },
     {
       "arguments": [
@@ -250,14 +250,14 @@
         "json"
       ],
       "bytes": 885,
-      "tokens": 216
+      "tokens": 212
     },
     {
       "arguments": [
         "results"
       ],
       "bytes": 1973,
-      "tokens": 439
+      "tokens": 436
     },
     {
       "arguments": [
@@ -266,7 +266,7 @@
         "json"
       ],
       "bytes": 2251,
-      "tokens": 524
+      "tokens": 520
     },
     {
       "arguments": [
@@ -275,7 +275,7 @@
         "evidence"
       ],
       "bytes": 768,
-      "tokens": 167
+      "tokens": 164
     },
     {
       "arguments": [
@@ -286,7 +286,7 @@
         "json"
       ],
       "bytes": 1003,
-      "tokens": 241
+      "tokens": 237
     },
     {
       "arguments": [
@@ -295,7 +295,7 @@
         "output"
       ],
       "bytes": 950,
-      "tokens": 229
+      "tokens": 226
     },
     {
       "arguments": [
@@ -306,7 +306,7 @@
         "json"
       ],
       "bytes": 1186,
-      "tokens": 303
+      "tokens": 299
     },
     {
       "arguments": [
@@ -315,7 +315,7 @@
         "policy"
       ],
       "bytes": 801,
-      "tokens": 183
+      "tokens": 180
     },
     {
       "arguments": [
@@ -326,14 +326,14 @@
         "json"
       ],
       "bytes": 1036,
-      "tokens": 256
+      "tokens": 252
     },
     {
       "arguments": [
         "tui"
       ],
-      "bytes": 1821,
-      "tokens": 426
+      "bytes": 2416,
+      "tokens": 560
     },
     {
       "arguments": [
@@ -341,8 +341,8 @@
         "--format",
         "json"
       ],
-      "bytes": 2100,
-      "tokens": 512
+      "bytes": 2695,
+      "tokens": 646
     },
     {
       "arguments": [
@@ -350,8 +350,8 @@
         "--section",
         "navigation"
       ],
-      "bytes": 977,
-      "tokens": 238
+      "bytes": 1572,
+      "tokens": 372
     },
     {
       "arguments": [
@@ -361,8 +361,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1214,
-      "tokens": 312
+      "bytes": 1809,
+      "tokens": 446
     },
     {
       "arguments": [
@@ -371,7 +371,7 @@
         "qa"
       ],
       "bytes": 735,
-      "tokens": 187
+      "tokens": 184
     },
     {
       "arguments": [
@@ -382,7 +382,7 @@
         "json"
       ],
       "bytes": 971,
-      "tokens": 260
+      "tokens": 256
     },
     {
       "arguments": [
@@ -391,7 +391,7 @@
         "recovery"
       ],
       "bytes": 775,
-      "tokens": 195
+      "tokens": 192
     },
     {
       "arguments": [
@@ -402,14 +402,14 @@
         "json"
       ],
       "bytes": 1011,
-      "tokens": 270
+      "tokens": 266
     },
     {
       "arguments": [
         "profiles"
       ],
       "bytes": 2604,
-      "tokens": 569
+      "tokens": 566
     },
     {
       "arguments": [
@@ -418,7 +418,7 @@
         "json"
       ],
       "bytes": 2885,
-      "tokens": 657
+      "tokens": 653
     },
     {
       "arguments": [
@@ -427,7 +427,7 @@
         "selection"
       ],
       "bytes": 969,
-      "tokens": 208
+      "tokens": 205
     },
     {
       "arguments": [
@@ -438,7 +438,7 @@
         "json"
       ],
       "bytes": 1206,
-      "tokens": 283
+      "tokens": 279
     },
     {
       "arguments": [
@@ -447,7 +447,7 @@
         "inheritance"
       ],
       "bytes": 730,
-      "tokens": 153
+      "tokens": 150
     },
     {
       "arguments": [
@@ -458,7 +458,7 @@
         "json"
       ],
       "bytes": 966,
-      "tokens": 228
+      "tokens": 224
     },
     {
       "arguments": [
@@ -467,7 +467,7 @@
         "recipes"
       ],
       "bytes": 1627,
-      "tokens": 364
+      "tokens": 361
     },
     {
       "arguments": [
@@ -478,14 +478,14 @@
         "json"
       ],
       "bytes": 1865,
-      "tokens": 440
+      "tokens": 436
     },
     {
       "arguments": [
         "configuration"
       ],
       "bytes": 1899,
-      "tokens": 463
+      "tokens": 460
     },
     {
       "arguments": [
@@ -494,7 +494,7 @@
         "json"
       ],
       "bytes": 2184,
-      "tokens": 546
+      "tokens": 542
     },
     {
       "arguments": [
@@ -503,7 +503,7 @@
         "paths"
       ],
       "bytes": 713,
-      "tokens": 162
+      "tokens": 159
     },
     {
       "arguments": [
@@ -514,7 +514,7 @@
         "json"
       ],
       "bytes": 949,
-      "tokens": 234
+      "tokens": 230
     },
     {
       "arguments": [
@@ -523,7 +523,7 @@
         "settings"
       ],
       "bytes": 1008,
-      "tokens": 266
+      "tokens": 263
     },
     {
       "arguments": [
@@ -534,7 +534,7 @@
         "json"
       ],
       "bytes": 1251,
-      "tokens": 339
+      "tokens": 335
     },
     {
       "arguments": [
@@ -543,7 +543,7 @@
         "credentials"
       ],
       "bytes": 894,
-      "tokens": 193
+      "tokens": 190
     },
     {
       "arguments": [
@@ -554,14 +554,14 @@
         "json"
       ],
       "bytes": 1130,
-      "tokens": 265
+      "tokens": 261
     },
     {
       "arguments": [
         "hosting"
       ],
       "bytes": 3128,
-      "tokens": 676
+      "tokens": 673
     },
     {
       "arguments": [
@@ -570,7 +570,7 @@
         "json"
       ],
       "bytes": 3431,
-      "tokens": 767
+      "tokens": 763
     },
     {
       "arguments": [
@@ -579,7 +579,7 @@
         "connect"
       ],
       "bytes": 756,
-      "tokens": 160
+      "tokens": 157
     },
     {
       "arguments": [
@@ -590,7 +590,7 @@
         "json"
       ],
       "bytes": 993,
-      "tokens": 233
+      "tokens": 229
     },
     {
       "arguments": [
@@ -599,7 +599,7 @@
         "deploy"
       ],
       "bytes": 1540,
-      "tokens": 347
+      "tokens": 344
     },
     {
       "arguments": [
@@ -610,7 +610,7 @@
         "json"
       ],
       "bytes": 1778,
-      "tokens": 421
+      "tokens": 417
     },
     {
       "arguments": [
@@ -619,7 +619,7 @@
         "maintain"
       ],
       "bytes": 1211,
-      "tokens": 253
+      "tokens": 250
     },
     {
       "arguments": [
@@ -630,7 +630,7 @@
         "json"
       ],
       "bytes": 1449,
-      "tokens": 328
+      "tokens": 324
     },
     {
       "arguments": [
@@ -639,7 +639,7 @@
         "self-hosted"
       ],
       "bytes": 986,
-      "tokens": 222
+      "tokens": 219
     },
     {
       "arguments": [
@@ -650,14 +650,14 @@
         "json"
       ],
       "bytes": 1223,
-      "tokens": 295
+      "tokens": 291
     },
     {
       "arguments": [
         "providers"
       ],
       "bytes": 2168,
-      "tokens": 429
+      "tokens": 426
     },
     {
       "arguments": [
@@ -666,7 +666,7 @@
         "json"
       ],
       "bytes": 2447,
-      "tokens": 515
+      "tokens": 511
     },
     {
       "arguments": [
@@ -675,7 +675,7 @@
         "standard"
       ],
       "bytes": 990,
-      "tokens": 212
+      "tokens": 209
     },
     {
       "arguments": [
@@ -686,7 +686,7 @@
         "json"
       ],
       "bytes": 1226,
-      "tokens": 286
+      "tokens": 282
     },
     {
       "arguments": [
@@ -695,7 +695,7 @@
         "custom"
       ],
       "bytes": 1117,
-      "tokens": 227
+      "tokens": 224
     },
     {
       "arguments": [
@@ -706,7 +706,7 @@
         "json"
       ],
       "bytes": 1354,
-      "tokens": 302
+      "tokens": 298
     },
     {
       "arguments": [
@@ -715,7 +715,7 @@
         "caching"
       ],
       "bytes": 831,
-      "tokens": 158
+      "tokens": 155
     },
     {
       "arguments": [
@@ -726,14 +726,14 @@
         "json"
       ],
       "bytes": 1067,
-      "tokens": 233
+      "tokens": 229
     },
     {
       "arguments": [
         "budgets"
       ],
-      "bytes": 2142,
-      "tokens": 473
+      "bytes": 2256,
+      "tokens": 500
     },
     {
       "arguments": [
@@ -741,8 +741,8 @@
         "--format",
         "json"
       ],
-      "bytes": 2445,
-      "tokens": 568
+      "bytes": 2559,
+      "tokens": 594
     },
     {
       "arguments": [
@@ -751,7 +751,7 @@
         "presets"
       ],
       "bytes": 769,
-      "tokens": 163
+      "tokens": 160
     },
     {
       "arguments": [
@@ -762,7 +762,7 @@
         "json"
       ],
       "bytes": 1006,
-      "tokens": 240
+      "tokens": 236
     },
     {
       "arguments": [
@@ -770,8 +770,8 @@
         "--section",
         "profile"
       ],
-      "bytes": 1199,
-      "tokens": 285
+      "bytes": 1313,
+      "tokens": 312
     },
     {
       "arguments": [
@@ -781,8 +781,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1437,
-      "tokens": 362
+      "bytes": 1551,
+      "tokens": 388
     },
     {
       "arguments": [
@@ -791,7 +791,7 @@
         "accounting"
       ],
       "bytes": 835,
-      "tokens": 167
+      "tokens": 164
     },
     {
       "arguments": [
@@ -802,7 +802,7 @@
         "json"
       ],
       "bytes": 1072,
-      "tokens": 244
+      "tokens": 240
     },
     {
       "arguments": [
@@ -811,7 +811,7 @@
         "option-fields"
       ],
       "bytes": 449,
-      "tokens": 107
+      "tokens": 104
     },
     {
       "arguments": [
@@ -822,14 +822,14 @@
         "json"
       ],
       "bytes": 687,
-      "tokens": 184
+      "tokens": 180
     },
     {
       "arguments": [
         "github"
       ],
-      "bytes": 2215,
-      "tokens": 458
+      "bytes": 2373,
+      "tokens": 497
     },
     {
       "arguments": [
@@ -837,8 +837,8 @@
         "--format",
         "json"
       ],
-      "bytes": 2495,
-      "tokens": 544
+      "bytes": 2653,
+      "tokens": 582
     },
     {
       "arguments": [
@@ -846,8 +846,8 @@
         "--section",
         "setup"
       ],
-      "bytes": 1075,
-      "tokens": 230
+      "bytes": 1233,
+      "tokens": 269
     },
     {
       "arguments": [
@@ -857,8 +857,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1312,
-      "tokens": 304
+      "bytes": 1470,
+      "tokens": 342
     },
     {
       "arguments": [
@@ -867,7 +867,7 @@
         "run"
       ],
       "bytes": 873,
-      "tokens": 191
+      "tokens": 188
     },
     {
       "arguments": [
@@ -878,7 +878,7 @@
         "json"
       ],
       "bytes": 1109,
-      "tokens": 264
+      "tokens": 260
     },
     {
       "arguments": [
@@ -887,7 +887,7 @@
         "recovery"
       ],
       "bytes": 1061,
-      "tokens": 227
+      "tokens": 224
     },
     {
       "arguments": [
@@ -898,14 +898,14 @@
         "json"
       ],
       "bytes": 1298,
-      "tokens": 302
+      "tokens": 298
     },
     {
       "arguments": [
         "feedback"
       ],
       "bytes": 1820,
-      "tokens": 397
+      "tokens": 394
     },
     {
       "arguments": [
@@ -914,7 +914,7 @@
         "json"
       ],
       "bytes": 2100,
-      "tokens": 482
+      "tokens": 478
     },
     {
       "arguments": [
@@ -923,7 +923,7 @@
         "rounds"
       ],
       "bytes": 750,
-      "tokens": 164
+      "tokens": 161
     },
     {
       "arguments": [
@@ -934,7 +934,7 @@
         "json"
       ],
       "bytes": 985,
-      "tokens": 238
+      "tokens": 234
     },
     {
       "arguments": [
@@ -943,7 +943,7 @@
         "answer"
       ],
       "bytes": 1002,
-      "tokens": 225
+      "tokens": 222
     },
     {
       "arguments": [
@@ -954,7 +954,7 @@
         "json"
       ],
       "bytes": 1240,
-      "tokens": 299
+      "tokens": 295
     },
     {
       "arguments": [
@@ -963,7 +963,7 @@
         "history"
       ],
       "bytes": 720,
-      "tokens": 164
+      "tokens": 161
     },
     {
       "arguments": [
@@ -974,14 +974,14 @@
         "json"
       ],
       "bytes": 955,
-      "tokens": 237
+      "tokens": 233
     },
     {
       "arguments": [
         "suppressions"
       ],
       "bytes": 1543,
-      "tokens": 319
+      "tokens": 316
     },
     {
       "arguments": [
@@ -990,7 +990,7 @@
         "json"
       ],
       "bytes": 1822,
-      "tokens": 404
+      "tokens": 400
     },
     {
       "arguments": [
@@ -999,7 +999,7 @@
         "list"
       ],
       "bytes": 650,
-      "tokens": 146
+      "tokens": 143
     },
     {
       "arguments": [
@@ -1010,7 +1010,7 @@
         "json"
       ],
       "bytes": 885,
-      "tokens": 219
+      "tokens": 215
     },
     {
       "arguments": [
@@ -1019,7 +1019,7 @@
         "apply"
       ],
       "bytes": 779,
-      "tokens": 158
+      "tokens": 155
     },
     {
       "arguments": [
@@ -1030,7 +1030,7 @@
         "json"
       ],
       "bytes": 1014,
-      "tokens": 231
+      "tokens": 227
     },
     {
       "arguments": [
@@ -1039,7 +1039,7 @@
         "decline"
       ],
       "bytes": 758,
-      "tokens": 165
+      "tokens": 162
     },
     {
       "arguments": [
@@ -1050,14 +1050,14 @@
         "json"
       ],
       "bytes": 995,
-      "tokens": 240
+      "tokens": 236
     },
     {
       "arguments": [
         "security"
       ],
-      "bytes": 2756,
-      "tokens": 614
+      "bytes": 3072,
+      "tokens": 678
     },
     {
       "arguments": [
@@ -1065,8 +1065,8 @@
         "--format",
         "json"
       ],
-      "bytes": 3140,
-      "tokens": 732
+      "bytes": 3466,
+      "tokens": 798
     },
     {
       "arguments": [
@@ -1074,8 +1074,8 @@
         "--section",
         "run"
       ],
-      "bytes": 882,
-      "tokens": 192
+      "bytes": 1101,
+      "tokens": 232
     },
     {
       "arguments": [
@@ -1085,8 +1085,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1119,
-      "tokens": 267
+      "bytes": 1338,
+      "tokens": 306
     },
     {
       "arguments": [
@@ -1095,7 +1095,7 @@
         "findings"
       ],
       "bytes": 757,
-      "tokens": 152
+      "tokens": 149
     },
     {
       "arguments": [
@@ -1106,7 +1106,7 @@
         "json"
       ],
       "bytes": 994,
-      "tokens": 228
+      "tokens": 224
     },
     {
       "arguments": [
@@ -1115,7 +1115,7 @@
         "policy"
       ],
       "bytes": 909,
-      "tokens": 175
+      "tokens": 172
     },
     {
       "arguments": [
@@ -1126,7 +1126,7 @@
         "json"
       ],
       "bytes": 1146,
-      "tokens": 250
+      "tokens": 246
     },
     {
       "arguments": [
@@ -1134,8 +1134,8 @@
         "--section",
         "option-fields"
       ],
-      "bytes": 1333,
-      "tokens": 338
+      "bytes": 1430,
+      "tokens": 359
     },
     {
       "arguments": [
@@ -1145,15 +1145,15 @@
         "--format",
         "json"
       ],
-      "bytes": 1653,
-      "tokens": 440
+      "bytes": 1760,
+      "tokens": 463
     },
     {
       "arguments": [
         "council"
       ],
       "bytes": 1867,
-      "tokens": 386
+      "tokens": 383
     },
     {
       "arguments": [
@@ -1162,7 +1162,7 @@
         "json"
       ],
       "bytes": 2169,
-      "tokens": 475
+      "tokens": 471
     },
     {
       "arguments": [
@@ -1171,7 +1171,7 @@
         "configure"
       ],
       "bytes": 820,
-      "tokens": 183
+      "tokens": 180
     },
     {
       "arguments": [
@@ -1182,7 +1182,7 @@
         "json"
       ],
       "bytes": 1057,
-      "tokens": 256
+      "tokens": 252
     },
     {
       "arguments": [
@@ -1191,7 +1191,7 @@
         "behavior"
       ],
       "bytes": 881,
-      "tokens": 177
+      "tokens": 174
     },
     {
       "arguments": [
@@ -1202,7 +1202,7 @@
         "json"
       ],
       "bytes": 1118,
-      "tokens": 250
+      "tokens": 246
     },
     {
       "arguments": [
@@ -1211,7 +1211,7 @@
         "inspect"
       ],
       "bytes": 795,
-      "tokens": 173
+      "tokens": 170
     },
     {
       "arguments": [
@@ -1222,7 +1222,7 @@
         "json"
       ],
       "bytes": 1032,
-      "tokens": 246
+      "tokens": 242
     },
     {
       "arguments": [
@@ -1231,7 +1231,7 @@
         "option-fields"
       ],
       "bytes": 442,
-      "tokens": 111
+      "tokens": 108
     },
     {
       "arguments": [
@@ -1242,14 +1242,14 @@
         "json"
       ],
       "bytes": 680,
-      "tokens": 185
+      "tokens": 181
     },
     {
       "arguments": [
         "qa"
       ],
       "bytes": 4121,
-      "tokens": 1043
+      "tokens": 1040
     },
     {
       "arguments": [
@@ -1258,7 +1258,7 @@
         "json"
       ],
       "bytes": 4556,
-      "tokens": 1172
+      "tokens": 1168
     },
     {
       "arguments": [
@@ -1267,7 +1267,7 @@
         "setup"
       ],
       "bytes": 1248,
-      "tokens": 295
+      "tokens": 292
     },
     {
       "arguments": [
@@ -1278,7 +1278,7 @@
         "json"
       ],
       "bytes": 1487,
-      "tokens": 369
+      "tokens": 365
     },
     {
       "arguments": [
@@ -1287,7 +1287,7 @@
         "run"
       ],
       "bytes": 1015,
-      "tokens": 243
+      "tokens": 240
     },
     {
       "arguments": [
@@ -1298,7 +1298,7 @@
         "json"
       ],
       "bytes": 1253,
-      "tokens": 316
+      "tokens": 312
     },
     {
       "arguments": [
@@ -1307,7 +1307,7 @@
         "inspect"
       ],
       "bytes": 991,
-      "tokens": 215
+      "tokens": 212
     },
     {
       "arguments": [
@@ -1318,7 +1318,7 @@
         "json"
       ],
       "bytes": 1229,
-      "tokens": 288
+      "tokens": 284
     },
     {
       "arguments": [
@@ -1327,7 +1327,7 @@
         "option-fields"
       ],
       "bytes": 2436,
-      "tokens": 668
+      "tokens": 665
     },
     {
       "arguments": [
@@ -1338,14 +1338,14 @@
         "json"
       ],
       "bytes": 2806,
-      "tokens": 781
+      "tokens": 777
     },
     {
       "arguments": [
         "qa-journeys"
       ],
       "bytes": 1861,
-      "tokens": 379
+      "tokens": 376
     },
     {
       "arguments": [
@@ -1354,7 +1354,7 @@
         "json"
       ],
       "bytes": 2139,
-      "tokens": 462
+      "tokens": 458
     },
     {
       "arguments": [
@@ -1363,7 +1363,7 @@
         "author"
       ],
       "bytes": 995,
-      "tokens": 210
+      "tokens": 207
     },
     {
       "arguments": [
@@ -1374,7 +1374,7 @@
         "json"
       ],
       "bytes": 1231,
-      "tokens": 283
+      "tokens": 279
     },
     {
       "arguments": [
@@ -1383,7 +1383,7 @@
         "chains"
       ],
       "bytes": 755,
-      "tokens": 171
+      "tokens": 168
     },
     {
       "arguments": [
@@ -1394,7 +1394,7 @@
         "json"
       ],
       "bytes": 990,
-      "tokens": 243
+      "tokens": 239
     },
     {
       "arguments": [
@@ -1403,7 +1403,7 @@
         "sync"
       ],
       "bytes": 801,
-      "tokens": 182
+      "tokens": 179
     },
     {
       "arguments": [
@@ -1414,14 +1414,14 @@
         "json"
       ],
       "bytes": 1036,
-      "tokens": 254
+      "tokens": 250
     },
     {
       "arguments": [
         "qa-seeds"
       ],
       "bytes": 2045,
-      "tokens": 396
+      "tokens": 393
     },
     {
       "arguments": [
@@ -1430,7 +1430,7 @@
         "json"
       ],
       "bytes": 2323,
-      "tokens": 479
+      "tokens": 475
     },
     {
       "arguments": [
@@ -1439,7 +1439,7 @@
         "commands"
       ],
       "bytes": 1052,
-      "tokens": 227
+      "tokens": 224
     },
     {
       "arguments": [
@@ -1450,7 +1450,7 @@
         "json"
       ],
       "bytes": 1288,
-      "tokens": 300
+      "tokens": 296
     },
     {
       "arguments": [
@@ -1459,7 +1459,7 @@
         "fixtures"
       ],
       "bytes": 887,
-      "tokens": 181
+      "tokens": 178
     },
     {
       "arguments": [
@@ -1470,7 +1470,7 @@
         "json"
       ],
       "bytes": 1122,
-      "tokens": 253
+      "tokens": 249
     },
     {
       "arguments": [
@@ -1479,7 +1479,7 @@
         "cache"
       ],
       "bytes": 894,
-      "tokens": 178
+      "tokens": 175
     },
     {
       "arguments": [
@@ -1490,14 +1490,14 @@
         "json"
       ],
       "bytes": 1129,
-      "tokens": 250
+      "tokens": 246
     },
     {
       "arguments": [
         "qa-evidence"
       ],
       "bytes": 1642,
-      "tokens": 306
+      "tokens": 303
     },
     {
       "arguments": [
@@ -1506,7 +1506,7 @@
         "json"
       ],
       "bytes": 1921,
-      "tokens": 395
+      "tokens": 391
     },
     {
       "arguments": [
@@ -1515,7 +1515,7 @@
         "inspect"
       ],
       "bytes": 888,
-      "tokens": 176
+      "tokens": 173
     },
     {
       "arguments": [
@@ -1526,7 +1526,7 @@
         "json"
       ],
       "bytes": 1125,
-      "tokens": 252
+      "tokens": 248
     },
     {
       "arguments": [
@@ -1535,7 +1535,7 @@
         "troubleshoot"
       ],
       "bytes": 698,
-      "tokens": 140
+      "tokens": 137
     },
     {
       "arguments": [
@@ -1546,7 +1546,7 @@
         "json"
       ],
       "bytes": 934,
-      "tokens": 217
+      "tokens": 213
     },
     {
       "arguments": [
@@ -1555,7 +1555,7 @@
         "retention"
       ],
       "bytes": 700,
-      "tokens": 144
+      "tokens": 141
     },
     {
       "arguments": [
@@ -1566,14 +1566,14 @@
         "json"
       ],
       "bytes": 936,
-      "tokens": 220
+      "tokens": 216
     },
     {
       "arguments": [
         "ci"
       ],
       "bytes": 1864,
-      "tokens": 392
+      "tokens": 389
     },
     {
       "arguments": [
@@ -1582,7 +1582,7 @@
         "json"
       ],
       "bytes": 2143,
-      "tokens": 475
+      "tokens": 471
     },
     {
       "arguments": [
@@ -1591,7 +1591,7 @@
         "run"
       ],
       "bytes": 1003,
-      "tokens": 217
+      "tokens": 214
     },
     {
       "arguments": [
@@ -1602,7 +1602,7 @@
         "json"
       ],
       "bytes": 1240,
-      "tokens": 290
+      "tokens": 286
     },
     {
       "arguments": [
@@ -1611,7 +1611,7 @@
         "sarif"
       ],
       "bytes": 819,
-      "tokens": 185
+      "tokens": 182
     },
     {
       "arguments": [
@@ -1622,7 +1622,7 @@
         "json"
       ],
       "bytes": 1055,
-      "tokens": 257
+      "tokens": 253
     },
     {
       "arguments": [
@@ -1631,7 +1631,7 @@
         "limits"
       ],
       "bytes": 790,
-      "tokens": 162
+      "tokens": 159
     },
     {
       "arguments": [
@@ -1642,14 +1642,14 @@
         "json"
       ],
       "bytes": 1026,
-      "tokens": 234
+      "tokens": 230
     },
     {
       "arguments": [
         "cache"
       ],
       "bytes": 1844,
-      "tokens": 376
+      "tokens": 373
     },
     {
       "arguments": [
@@ -1658,7 +1658,7 @@
         "json"
       ],
       "bytes": 2122,
-      "tokens": 462
+      "tokens": 458
     },
     {
       "arguments": [
@@ -1667,7 +1667,7 @@
         "data"
       ],
       "bytes": 915,
-      "tokens": 184
+      "tokens": 181
     },
     {
       "arguments": [
@@ -1678,7 +1678,7 @@
         "json"
       ],
       "bytes": 1151,
-      "tokens": 258
+      "tokens": 254
     },
     {
       "arguments": [
@@ -1687,7 +1687,7 @@
         "retention"
       ],
       "bytes": 784,
-      "tokens": 184
+      "tokens": 181
     },
     {
       "arguments": [
@@ -1698,7 +1698,7 @@
         "json"
       ],
       "bytes": 1020,
-      "tokens": 259
+      "tokens": 255
     },
     {
       "arguments": [
@@ -1707,7 +1707,7 @@
         "recovery"
       ],
       "bytes": 905,
-      "tokens": 182
+      "tokens": 179
     },
     {
       "arguments": [
@@ -1718,14 +1718,14 @@
         "json"
       ],
       "bytes": 1141,
-      "tokens": 257
+      "tokens": 253
     },
     {
       "arguments": [
         "evaluation"
       ],
       "bytes": 1415,
-      "tokens": 282
+      "tokens": 279
     },
     {
       "arguments": [
@@ -1734,7 +1734,7 @@
         "json"
       ],
       "bytes": 1692,
-      "tokens": 368
+      "tokens": 364
     },
     {
       "arguments": [
@@ -1743,7 +1743,7 @@
         "noise"
       ],
       "bytes": 712,
-      "tokens": 149
+      "tokens": 146
     },
     {
       "arguments": [
@@ -1754,7 +1754,7 @@
         "json"
       ],
       "bytes": 947,
-      "tokens": 223
+      "tokens": 219
     },
     {
       "arguments": [
@@ -1763,7 +1763,7 @@
         "incidents"
       ],
       "bytes": 702,
-      "tokens": 151
+      "tokens": 148
     },
     {
       "arguments": [
@@ -1774,7 +1774,7 @@
         "json"
       ],
       "bytes": 937,
-      "tokens": 226
+      "tokens": 222
     },
     {
       "arguments": [
@@ -1783,7 +1783,7 @@
         "gates"
       ],
       "bytes": 767,
-      "tokens": 154
+      "tokens": 151
     },
     {
       "arguments": [
@@ -1794,14 +1794,14 @@
         "json"
       ],
       "bytes": 1002,
-      "tokens": 229
+      "tokens": 225
     },
     {
       "arguments": [
         "docs"
       ],
       "bytes": 1726,
-      "tokens": 389
+      "tokens": 386
     },
     {
       "arguments": [
@@ -1810,7 +1810,7 @@
         "json"
       ],
       "bytes": 2006,
-      "tokens": 475
+      "tokens": 471
     },
     {
       "arguments": [
@@ -1819,7 +1819,7 @@
         "retrieve"
       ],
       "bytes": 901,
-      "tokens": 203
+      "tokens": 200
     },
     {
       "arguments": [
@@ -1830,7 +1830,7 @@
         "json"
       ],
       "bytes": 1139,
-      "tokens": 278
+      "tokens": 274
     },
     {
       "arguments": [
@@ -1839,7 +1839,7 @@
         "output"
       ],
       "bytes": 774,
-      "tokens": 178
+      "tokens": 175
     },
     {
       "arguments": [
@@ -1850,7 +1850,7 @@
         "json"
       ],
       "bytes": 1009,
-      "tokens": 251
+      "tokens": 247
     },
     {
       "arguments": [
@@ -1859,7 +1859,7 @@
         "budgets"
       ],
       "bytes": 799,
-      "tokens": 184
+      "tokens": 181
     },
     {
       "arguments": [
@@ -1870,14 +1870,14 @@
         "json"
       ],
       "bytes": 1034,
-      "tokens": 258
+      "tokens": 254
     },
     {
       "arguments": [
         "modules"
       ],
       "bytes": 3641,
-      "tokens": 834
+      "tokens": 831
     },
     {
       "arguments": [
@@ -1886,7 +1886,7 @@
         "json"
       ],
       "bytes": 4001,
-      "tokens": 946
+      "tokens": 942
     },
     {
       "arguments": [
@@ -1895,7 +1895,7 @@
         "pipeline"
       ],
       "bytes": 1498,
-      "tokens": 309
+      "tokens": 306
     },
     {
       "arguments": [
@@ -1906,7 +1906,7 @@
         "json"
       ],
       "bytes": 1739,
-      "tokens": 383
+      "tokens": 379
     },
     {
       "arguments": [
@@ -1915,7 +1915,7 @@
         "tools"
       ],
       "bytes": 793,
-      "tokens": 181
+      "tokens": 178
     },
     {
       "arguments": [
@@ -1926,7 +1926,7 @@
         "json"
       ],
       "bytes": 1033,
-      "tokens": 254
+      "tokens": 250
     },
     {
       "arguments": [
@@ -1935,7 +1935,7 @@
         "rules"
       ],
       "bytes": 924,
-      "tokens": 185
+      "tokens": 182
     },
     {
       "arguments": [
@@ -1946,7 +1946,7 @@
         "json"
       ],
       "bytes": 1164,
-      "tokens": 258
+      "tokens": 254
     },
     {
       "arguments": [
@@ -1955,7 +1955,7 @@
         "option-fields"
       ],
       "bytes": 1324,
-      "tokens": 361
+      "tokens": 358
     },
     {
       "arguments": [
@@ -1966,7 +1966,7 @@
         "json"
       ],
       "bytes": 1597,
-      "tokens": 452
+      "tokens": 448
     },
     {
       "arguments": [
@@ -1975,7 +1975,7 @@
         "schema-topics"
       ],
       "bytes": 566,
-      "tokens": 146
+      "tokens": 143
     },
     {
       "arguments": [
@@ -1986,14 +1986,14 @@
         "json"
       ],
       "bytes": 806,
-      "tokens": 219
+      "tokens": 215
     },
     {
       "arguments": [
         "profile-fields-1"
       ],
-      "bytes": 2956,
-      "tokens": 894
+      "bytes": 2929,
+      "tokens": 893
     },
     {
       "arguments": [
@@ -2001,8 +2001,8 @@
         "--format",
         "json"
       ],
-      "bytes": 3429,
-      "tokens": 1020
+      "bytes": 3396,
+      "tokens": 1016
     },
     {
       "arguments": [
@@ -2010,8 +2010,8 @@
         "--section",
         "fields-1"
       ],
-      "bytes": 821,
-      "tokens": 233
+      "bytes": 838,
+      "tokens": 242
     },
     {
       "arguments": [
@@ -2021,8 +2021,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1072,
-      "tokens": 306
+      "bytes": 1091,
+      "tokens": 315
     },
     {
       "arguments": [
@@ -2030,8 +2030,8 @@
         "--section",
         "fields-2"
       ],
-      "bytes": 967,
-      "tokens": 297
+      "bytes": 957,
+      "tokens": 292
     },
     {
       "arguments": [
@@ -2041,8 +2041,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1224,
-      "tokens": 373
+      "bytes": 1214,
+      "tokens": 367
     },
     {
       "arguments": [
@@ -2050,8 +2050,8 @@
         "--section",
         "fields-3"
       ],
-      "bytes": 864,
-      "tokens": 262
+      "bytes": 874,
+      "tokens": 258
     },
     {
       "arguments": [
@@ -2061,8 +2061,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1117,
-      "tokens": 337
+      "bytes": 1127,
+      "tokens": 332
     },
     {
       "arguments": [
@@ -2070,8 +2070,8 @@
         "--section",
         "fields-4"
       ],
-      "bytes": 717,
-      "tokens": 193
+      "bytes": 737,
+      "tokens": 197
     },
     {
       "arguments": [
@@ -2081,8 +2081,8 @@
         "--format",
         "json"
       ],
-      "bytes": 964,
-      "tokens": 265
+      "bytes": 984,
+      "tokens": 268
     },
     {
       "arguments": [
@@ -2090,8 +2090,8 @@
         "--section",
         "fields-5"
       ],
-      "bytes": 889,
-      "tokens": 234
+      "bytes": 877,
+      "tokens": 229
     },
     {
       "arguments": [
@@ -2101,8 +2101,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1168,
-      "tokens": 318
+      "bytes": 1156,
+      "tokens": 312
     },
     {
       "arguments": [
@@ -2110,8 +2110,8 @@
         "--section",
         "fields-6"
       ],
-      "bytes": 763,
-      "tokens": 195
+      "bytes": 711,
+      "tokens": 180
     },
     {
       "arguments": [
@@ -2121,15 +2121,15 @@
         "--format",
         "json"
       ],
-      "bytes": 1031,
-      "tokens": 276
+      "bytes": 971,
+      "tokens": 257
     },
     {
       "arguments": [
         "profile-fields-2"
       ],
-      "bytes": 1694,
-      "tokens": 545
+      "bytes": 1877,
+      "tokens": 590
     },
     {
       "arguments": [
@@ -2137,8 +2137,8 @@
         "--format",
         "json"
       ],
-      "bytes": 2013,
-      "tokens": 631
+      "bytes": 2213,
+      "tokens": 682
     },
     {
       "arguments": [
@@ -2146,8 +2146,8 @@
         "--section",
         "fields-1"
       ],
-      "bytes": 810,
-      "tokens": 221
+      "bytes": 856,
+      "tokens": 227
     },
     {
       "arguments": [
@@ -2157,8 +2157,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1058,
-      "tokens": 296
+      "bytes": 1112,
+      "tokens": 304
     },
     {
       "arguments": [
@@ -2166,8 +2166,8 @@
         "--section",
         "fields-2"
       ],
-      "bytes": 951,
-      "tokens": 304
+      "bytes": 942,
+      "tokens": 294
     },
     {
       "arguments": [
@@ -2177,8 +2177,8 @@
         "--format",
         "json"
       ],
-      "bytes": 1205,
-      "tokens": 376
+      "bytes": 1202,
+      "tokens": 369
     },
     {
       "arguments": [
@@ -2186,8 +2186,8 @@
         "--section",
         "fields-3"
       ],
-      "bytes": 699,
-      "tokens": 204
+      "bytes": 845,
+      "tokens": 247
     },
     {
       "arguments": [
@@ -2197,15 +2197,15 @@
         "--format",
         "json"
       ],
-      "bytes": 944,
-      "tokens": 277
+      "bytes": 1093,
+      "tokens": 319
     },
     {
       "arguments": [
         "qa-config-fields-1"
       ],
       "bytes": 2865,
-      "tokens": 874
+      "tokens": 871
     },
     {
       "arguments": [
@@ -2214,7 +2214,7 @@
         "json"
       ],
       "bytes": 3369,
-      "tokens": 1010
+      "tokens": 1006
     },
     {
       "arguments": [
@@ -2223,7 +2223,7 @@
         "fields-1"
       ],
       "bytes": 946,
-      "tokens": 291
+      "tokens": 288
     },
     {
       "arguments": [
@@ -2234,7 +2234,7 @@
         "json"
       ],
       "bytes": 1219,
-      "tokens": 373
+      "tokens": 369
     },
     {
       "arguments": [
@@ -2243,7 +2243,7 @@
         "fields-2"
       ],
       "bytes": 1461,
-      "tokens": 434
+      "tokens": 431
     },
     {
       "arguments": [
@@ -2254,7 +2254,7 @@
         "json"
       ],
       "bytes": 1818,
-      "tokens": 531
+      "tokens": 527
     },
     {
       "arguments": [
@@ -2263,7 +2263,7 @@
         "fields-3"
       ],
       "bytes": 856,
-      "tokens": 227
+      "tokens": 224
     },
     {
       "arguments": [
@@ -2274,7 +2274,7 @@
         "json"
       ],
       "bytes": 1115,
-      "tokens": 306
+      "tokens": 302
     },
     {
       "arguments": [
@@ -2283,7 +2283,7 @@
         "fields-4"
       ],
       "bytes": 796,
-      "tokens": 219
+      "tokens": 216
     },
     {
       "arguments": [
@@ -2294,14 +2294,14 @@
         "json"
       ],
       "bytes": 1055,
-      "tokens": 298
+      "tokens": 294
     },
     {
       "arguments": [
         "qa-journey-fields-1"
       ],
       "bytes": 2353,
-      "tokens": 711
+      "tokens": 708
     },
     {
       "arguments": [
@@ -2310,7 +2310,7 @@
         "json"
       ],
       "bytes": 2760,
-      "tokens": 830
+      "tokens": 826
     },
     {
       "arguments": [
@@ -2319,7 +2319,7 @@
         "fields-1"
       ],
       "bytes": 919,
-      "tokens": 269
+      "tokens": 266
     },
     {
       "arguments": [
@@ -2330,7 +2330,7 @@
         "json"
       ],
       "bytes": 1189,
-      "tokens": 353
+      "tokens": 349
     },
     {
       "arguments": [
@@ -2339,7 +2339,7 @@
         "fields-2"
       ],
       "bytes": 720,
-      "tokens": 208
+      "tokens": 205
     },
     {
       "arguments": [
@@ -2350,7 +2350,7 @@
         "json"
       ],
       "bytes": 966,
-      "tokens": 280
+      "tokens": 276
     },
     {
       "arguments": [
@@ -2359,7 +2359,7 @@
         "fields-3"
       ],
       "bytes": 727,
-      "tokens": 200
+      "tokens": 197
     },
     {
       "arguments": [
@@ -2370,7 +2370,7 @@
         "json"
       ],
       "bytes": 975,
-      "tokens": 276
+      "tokens": 272
     },
     {
       "arguments": [
@@ -2379,7 +2379,7 @@
         "fields-4"
       ],
       "bytes": 948,
-      "tokens": 272
+      "tokens": 269
     },
     {
       "arguments": [
@@ -2390,7 +2390,7 @@
         "json"
       ],
       "bytes": 1210,
-      "tokens": 353
+      "tokens": 349
     },
     {
       "arguments": [
@@ -2399,7 +2399,7 @@
         "fields-5"
       ],
       "bytes": 651,
-      "tokens": 186
+      "tokens": 183
     },
     {
       "arguments": [
@@ -2410,14 +2410,14 @@
         "json"
       ],
       "bytes": 894,
-      "tokens": 260
+      "tokens": 256
     },
     {
       "arguments": [
         "qa-seed-fields-1"
       ],
       "bytes": 1285,
-      "tokens": 412
+      "tokens": 409
     },
     {
       "arguments": [
@@ -2426,7 +2426,7 @@
         "json"
       ],
       "bytes": 1584,
-      "tokens": 503
+      "tokens": 499
     },
     {
       "arguments": [
@@ -2435,7 +2435,7 @@
         "fields-1"
       ],
       "bytes": 853,
-      "tokens": 258
+      "tokens": 255
     },
     {
       "arguments": [
@@ -2446,7 +2446,7 @@
         "json"
       ],
       "bytes": 1112,
-      "tokens": 340
+      "tokens": 336
     },
     {
       "arguments": [
@@ -2455,7 +2455,7 @@
         "fields-2"
       ],
       "bytes": 796,
-      "tokens": 246
+      "tokens": 243
     },
     {
       "arguments": [
@@ -2466,14 +2466,14 @@
         "json"
       ],
       "bytes": 1050,
-      "tokens": 322
+      "tokens": 318
     },
     {
       "arguments": [
         "qa-fixtures-fields-1"
       ],
       "bytes": 2161,
-      "tokens": 624
+      "tokens": 621
     },
     {
       "arguments": [
@@ -2482,7 +2482,7 @@
         "json"
       ],
       "bytes": 2554,
-      "tokens": 747
+      "tokens": 743
     },
     {
       "arguments": [
@@ -2491,7 +2491,7 @@
         "fields-1"
       ],
       "bytes": 906,
-      "tokens": 260
+      "tokens": 257
     },
     {
       "arguments": [
@@ -2502,7 +2502,7 @@
         "json"
       ],
       "bytes": 1177,
-      "tokens": 340
+      "tokens": 336
     },
     {
       "arguments": [
@@ -2511,7 +2511,7 @@
         "fields-2"
       ],
       "bytes": 996,
-      "tokens": 293
+      "tokens": 290
     },
     {
       "arguments": [
@@ -2522,7 +2522,7 @@
         "json"
       ],
       "bytes": 1269,
-      "tokens": 375
+      "tokens": 371
     },
     {
       "arguments": [
@@ -2531,7 +2531,7 @@
         "fields-3"
       ],
       "bytes": 741,
-      "tokens": 192
+      "tokens": 189
     },
     {
       "arguments": [
@@ -2542,7 +2542,7 @@
         "json"
       ],
       "bytes": 988,
-      "tokens": 272
+      "tokens": 268
     },
     {
       "arguments": [
@@ -2551,7 +2551,7 @@
         "fields-4"
       ],
       "bytes": 703,
-      "tokens": 179
+      "tokens": 176
     },
     {
       "arguments": [
@@ -2562,14 +2562,14 @@
         "json"
       ],
       "bytes": 949,
-      "tokens": 261
+      "tokens": 257
     },
     {
       "arguments": [
         "qa-config-fields-2"
       ],
       "bytes": 1074,
-      "tokens": 314
+      "tokens": 311
     },
     {
       "arguments": [
@@ -2578,7 +2578,7 @@
         "json"
       ],
       "bytes": 1374,
-      "tokens": 397
+      "tokens": 393
     },
     {
       "arguments": [
@@ -2587,7 +2587,7 @@
         "fields-1"
       ],
       "bytes": 921,
-      "tokens": 269
+      "tokens": 266
     },
     {
       "arguments": [
@@ -2598,7 +2598,7 @@
         "json"
       ],
       "bytes": 1188,
-      "tokens": 346
+      "tokens": 342
     },
     {
       "arguments": [
@@ -2607,7 +2607,7 @@
         "fields-2"
       ],
       "bytes": 531,
-      "tokens": 136
+      "tokens": 133
     },
     {
       "arguments": [
@@ -2618,7 +2618,7 @@
         "json"
       ],
       "bytes": 778,
-      "tokens": 209
+      "tokens": 205
     },
     {
       "arguments": [
@@ -2628,7 +2628,7 @@
         "10"
       ],
       "bytes": 605,
-      "tokens": 140
+      "tokens": 137
     },
     {
       "arguments": [
@@ -2640,7 +2640,7 @@
         "json"
       ],
       "bytes": 1063,
-      "tokens": 267
+      "tokens": 263
     },
     {
       "arguments": [
@@ -2650,7 +2650,7 @@
         "10"
       ],
       "bytes": 581,
-      "tokens": 139
+      "tokens": 136
     },
     {
       "arguments": [
@@ -2662,7 +2662,7 @@
         "json"
       ],
       "bytes": 1061,
-      "tokens": 262
+      "tokens": 258
     },
     {
       "arguments": [
@@ -2672,7 +2672,7 @@
         "10"
       ],
       "bytes": 600,
-      "tokens": 137
+      "tokens": 134
     },
     {
       "arguments": [
@@ -2684,7 +2684,7 @@
         "json"
       ],
       "bytes": 1069,
-      "tokens": 267
+      "tokens": 263
     },
     {
       "arguments": [
@@ -2694,7 +2694,7 @@
         "10"
       ],
       "bytes": 553,
-      "tokens": 127
+      "tokens": 124
     },
     {
       "arguments": [
@@ -2706,7 +2706,7 @@
         "json"
       ],
       "bytes": 1088,
-      "tokens": 255
+      "tokens": 251
     },
     {
       "arguments": [
@@ -2716,7 +2716,7 @@
         "10"
       ],
       "bytes": 157,
-      "tokens": 45
+      "tokens": 42
     },
     {
       "arguments": [
@@ -2728,7 +2728,7 @@
         "json"
       ],
       "bytes": 374,
-      "tokens": 117
+      "tokens": 113
     },
     {
       "arguments": [
@@ -2738,7 +2738,7 @@
         "10"
       ],
       "bytes": 100,
-      "tokens": 38
+      "tokens": 35
     },
     {
       "arguments": [
@@ -2750,7 +2750,7 @@
         "json"
       ],
       "bytes": 205,
-      "tokens": 80
+      "tokens": 76
     },
     {
       "arguments": [
@@ -2759,7 +2759,7 @@
         "json"
       ],
       "bytes": 290,
-      "tokens": 101
+      "tokens": 97
     },
     {
       "arguments": [
@@ -2770,7 +2770,7 @@
         "json"
       ],
       "bytes": 321,
-      "tokens": 100
+      "tokens": 96
     },
     {
       "arguments": [
@@ -2780,7 +2780,7 @@
         "json"
       ],
       "bytes": 291,
-      "tokens": 100
+      "tokens": 96
     },
     {
       "arguments": [
@@ -2790,7 +2790,7 @@
         "json"
       ],
       "bytes": 291,
-      "tokens": 100
+      "tokens": 96
     },
     {
       "arguments": [
@@ -2802,7 +2802,7 @@
         "json"
       ],
       "bytes": 271,
-      "tokens": 96
+      "tokens": 92
     }
   ]
 }

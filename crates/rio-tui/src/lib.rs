@@ -19,6 +19,7 @@ pub mod chrome;
 pub mod images;
 pub mod terminal;
 pub mod theme;
+pub mod widgets;
 
 #[cfg(feature = "guide")]
 pub mod guide;

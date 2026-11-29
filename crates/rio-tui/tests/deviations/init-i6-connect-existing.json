@@ -1,0 +1,48 @@
+[
+  {
+    "row": 7,
+    "text": "   https://rio.pixel-labs.workers.dev                                                                                   ",
+    "reason": "rio-cli-tui-ux: TextInput uses Panel bg and hides caret when the URL field is unfocused",
+    "bg": false
+  },
+  {
+    "row": 12,
+    "text": "▌ (•) paste token (saved privately, mode 0600)                                                                          ",
+    "reason": "rio-cli-tui-ux: TUI-accurate token input label replacing misleading stdin CLI copy"
+  },
+  {
+    "row": 13,
+    "text": "▌     stored in your Rio config dir · CLI equivalent: rio init --endpoint URL --token-stdin                             ",
+    "reason": "rio-cli-tui-ux: TUI-accurate storage description with CLI equivalent hint"
+  },
+  {
+    "row": 14,
+    "text": "  ( ) RIO_API_TOKEN env var                                                                                             ",
+    "reason": "rio-cli-tui-ux: clarified environment variable radio option label"
+  },
+  {
+    "row": 15,
+    "text": "      read from environment at review time · takes precedence over any stored token                                     ",
+    "reason": "rio-cli-tui-ux: clarified environment variable precedence description"
+  },
+  {
+    "row": 16,
+    "text": "      token   •••••••••••••••••••••••••••••••          ✓ token entered                                                  ",
+    "reason": "rio-cli-tui-ux: TUI-accurate status badge for an interactively pasted token"
+  },
+  {
+    "row": 19,
+    "text": "  + ~/.config/rio/config.toml       endpoint.url · existing deployment settings preserved                               ",
+    "reason": "rio-cli-tui-ux: connect_endpoint_in explicitly preserves [deployment] metadata in config.toml"
+  },
+  {
+    "row": 20,
+    "text": "  + ~/.config/rio/credentials       API token · mode 0600                                                               ",
+    "reason": "rio-cli-tui-ux: names the exact credentials file written with mode 0600"
+  },
+  {
+    "row": 39,
+    "text": " tab field  ↑↓ token source  ⏎ next/connect  esc back                                                                   ",
+    "reason": "rio-cli-tui-ux: Enter advances intermediate fields and connects on the submit button"
+  }
+]

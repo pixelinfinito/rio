@@ -1,0 +1,8 @@
+[
+  {
+    "row": 10,
+    "text": "▌ (•) branch vs base  vs merge base of origin/main 12 files +184 −41     │                                              ",
+    "reason": "rio-cli-tui-ux: removed non-interactive ▾ dropdown chevron from branch-vs-base description",
+    "bg": false
+  }
+]

@@ -79,6 +79,8 @@ A implantação mostra etapa atual e alterações de recursos. Dados demonstrati
 | --- | --- | --- |
 | `--endpoint` | Conecta este endpoint em vez de provisionar infraestrutura. | `—` |
 | `--token-stdin` | Lê token do endpoint pela entrada padrão; exige --endpoint. | `false` |
+| `--repo` | Inicializa apenas o `.rio/profiles/default.yaml` deste repositório sem alterar a configuração global nem verificar `cf`/`docker`. | `false` |
+| `--global` | Abre diretamente a configuração global do gateway independentemente do estado do repositório. | `false` |
 | `--github-app` | Registra o GitHub App após implantação. | `false` |
 | `--github-org` | Registra o App sob esta organização. | `—` |
 | `--replace-private-key` | Lê PEM do GitHub App e atualiza o segredo no endpoint. | `—` |

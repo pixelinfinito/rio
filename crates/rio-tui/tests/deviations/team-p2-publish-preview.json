@@ -18,5 +18,10 @@
     "row": 11,
     "text": " never no publication         │   + c90b3d1a db/raw.ts   not in diff       │ Council   reproduced · partial 4/5         ",
     "reason": "The never policy publishes no comments or checks, matching endpoint policy; finding IDs use 8 characters."
+  },
+  {
+    "row": 39,
+    "text": "  y publish  n keep local  e inspect items  ↑↓ preview item  esc back                                                   ",
+    "reason": "rio-cli-tui-ux: relabeled e from misleading edit selection to inspect items"
   }
 ]

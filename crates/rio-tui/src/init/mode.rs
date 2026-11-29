@@ -64,12 +64,11 @@ const PRIVACY: [&str; 3] = [
 /// The mode chosen on I1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
+    Resume,
     Deploy,
     Connect,
     Local,
 }
-
-const ORDER: [Mode; 3] = [Mode::Deploy, Mode::Connect, Mode::Local];
 
 /// I1: mode choice and the local preflight.
 pub struct ChooseMode {
@@ -82,8 +81,17 @@ impl ChooseMode {
         Self { data, mode: 0 }
     }
 
+    fn order(&self) -> Vec<Mode> {
+        if self.data.pending.is_some() {
+            vec![Mode::Resume, Mode::Deploy, Mode::Connect, Mode::Local]
+        } else {
+            vec![Mode::Deploy, Mode::Connect, Mode::Local]
+        }
+    }
+
     pub fn mode(&self) -> Mode {
-        ORDER[self.mode]
+        let order = self.order();
+        order[self.mode.min(order.len() - 1)]
     }
 }
 
@@ -150,7 +158,25 @@ impl Screen for ChooseMode {
         let mut y = top + 1;
         clip(c, 2, y, left, &[heading("HOW SHOULD RIO RUN REVIEWS?")]);
         y += 2;
-        for (i, (title, line1, line2, tag)) in MODES.iter().enumerate() {
+        let mut mode_rows: Vec<(String, String, String, Option<&str>)> = Vec::new();
+        if let Some(step) = &self.data.pending {
+            mode_rows.push((
+                format!("Resume deployment at {step}"),
+                "Continue from the stopped step; already-created resources are reused.".into(),
+                "rio deploy (keeps saved choices and generated secrets)".into(),
+                Some("recommended"),
+            ));
+        }
+        for (title, line1, line2, tag) in MODES {
+            let tag = if self.data.pending.is_some() {
+                None
+            } else {
+                tag
+            };
+            mode_rows.push((title.into(), line1.into(), line2.into(), tag));
+        }
+
+        for (i, (title, line1, line2, tag)) in mode_rows.iter().enumerate() {
             if y + 2 > end {
                 break;
             }
@@ -161,7 +187,7 @@ impl Screen for ChooseMode {
                 2,
                 left,
                 Radio {
-                    label: title,
+                    label: title.as_str(),
                     chosen: focused,
                     focused,
                     note: None,
@@ -170,8 +196,11 @@ impl Screen for ChooseMode {
             );
             let bg = if focused { Token::Raise } else { Token::Bg };
             for (k, (line, fg)) in [
-                (line1, if focused { Token::Dim } else { Token::Faint }),
-                (line2, Token::Faint),
+                (
+                    line1.as_str(),
+                    if focused { Token::Dim } else { Token::Faint },
+                ),
+                (line2.as_str(), Token::Faint),
             ]
             .into_iter()
             .enumerate()
@@ -181,7 +210,7 @@ impl Screen for ChooseMode {
                     c.fill(ly, 0, left, bg);
                     c.put(0, ly, &run("▌", Token::Signal, bg));
                 }
-                clip(c, 6, ly, left.saturating_sub(2), &[run(*line, fg, bg)]);
+                clip(c, 6, ly, left.saturating_sub(2), &[run(line, fg, bg)]);
                 if focused {
                     c.cursor(ly, 0, left);
                 }
@@ -302,11 +331,36 @@ impl Screen for ChooseMode {
     }
 
     fn on_key(&mut self, key: KeyEvent, _session: &mut Session) -> Action {
+        let len = self.order().len();
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.mode = self.mode.saturating_sub(1),
-            KeyCode::Down | KeyCode::Char('j') => self.mode = (self.mode + 1).min(ORDER.len() - 1),
+            KeyCode::Down | KeyCode::Char('j') => self.mode = (self.mode + 1).min(len - 1),
             KeyCode::Enter => {
                 return match self.mode() {
+                    Mode::Resume => {
+                        let args = deploy_args(&self.data.configure);
+                        self.data.handoff.set_args(args);
+                        let account = self
+                            .data
+                            .configure
+                            .accounts
+                            .get(self.data.configure.account)
+                            .cloned()
+                            .unwrap_or(super::Account {
+                                name: "saved account".into(),
+                                id: String::new(),
+                            });
+                        let deploying = super::DeployingData::new(
+                            &account,
+                            &self.data.configure.name,
+                            self.data.configure.runner,
+                            self.data.configure.subdomain.as_deref(),
+                        );
+                        Action::Many(vec![
+                            Action::Effect(Effect::Step("init:retry".into())),
+                            Action::Push(Box::new(super::Deploying::new(deploying))),
+                        ])
+                    }
                     Mode::Deploy => Action::Push(Box::new(Configure::new(self.data.clone()))),
                     Mode::Connect => {
                         Action::Push(Box::new(ConnectExisting::new(self.data.clone())))
@@ -325,6 +379,15 @@ impl Screen for ChooseMode {
                 ]);
             }
             _ => {}
+        }
+        Action::None
+    }
+
+    fn on_msg(&mut self, msg: &crate::Msg, _session: &mut Session) -> Action {
+        if let crate::Msg::Done(crate::Outcome::Value(name, val)) = msg
+            && name == "init:preflight"
+        {
+            self.data.apply_preflight_json(val);
         }
         Action::None
     }

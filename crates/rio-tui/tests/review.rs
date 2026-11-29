@@ -180,6 +180,17 @@ fn start_data() -> StartData {
             "api/ coverage will be skipped: the review completes, marked incomplete".into(),
         ],
         live_note: "hops 2 · max 2000 nodes · tools not network-isolated".into(),
+        profile_sources: vec![
+            ("rio/openrouter".into(), ".rio/profiles/default.yaml".into()),
+            ("rio/anthropic".into(), "rio/anthropic".into()),
+        ],
+        missing_default_profile: false,
+        invalid_profile_error: None,
+        suggested_models: (
+            "openrouter/anthropic/claude-sonnet-4".into(),
+            "openrouter/openai/gpt-4.1".into(),
+        ),
+        loading: false,
     }
 }
 
@@ -1178,10 +1189,11 @@ fn the_command_line_follows_the_choices() {
     assert!(screen.contains("--show-pre-existing"), "{screen}");
     assert!(!screen.contains("--since-last"), "{screen}");
     assert!(screen.contains("CHANGES · 3 FILES"), "{screen}");
-    assert_eq!(
-        keys(&mut app, &[KeyCode::Char('d')]),
-        vec![Effect::Step("review:doctor".into())]
-    );
+    // `d` opens the scrollable doctor preflight overlay directly.
+    assert!(keys(&mut app, &[KeyCode::Char('d')]).is_empty());
+    let modal = text(&draw(&app, 120, 40, Theme::default()));
+    assert!(modal.contains("Preflight · rio doctor"), "{modal}");
+    keys(&mut app, &[KeyCode::Esc]);
 }
 
 #[test]
@@ -1218,7 +1230,11 @@ fn enter_starts_with_the_shown_arguments_and_opens_the_live_screen() {
         )]
     );
     assert_eq!(app.top().title(), "Live review");
-    assert_eq!(app.stack.len(), 1, "the start screen replaced itself");
+    assert_eq!(
+        app.stack.len(),
+        2,
+        "StartScreen stays on stack for back-navigation"
+    );
     let screen = text(&draw(&app, 120, 40, Theme::default()));
     assert!(screen.contains("Reviewing feature/parser-guards"));
     assert!(
@@ -1226,6 +1242,84 @@ fn enter_starts_with_the_shown_arguments_and_opens_the_live_screen() {
         "{screen}"
     );
     assert!(screen.contains("○ contracts"), "{screen}");
+}
+
+#[test]
+fn universal_esc_back_navigation_toast_bar_and_zero_finding_summary() {
+    // 1. StartScreen -> LiveScreen (failed) -> Esc returns to StartScreen!
+    let mut app = open(review::start(start_data()));
+    keys(&mut app, &[KeyCode::Enter]);
+    assert_eq!(app.top().title(), "Live review");
+    app.update(Msg::Done(Outcome::Failed("endpoint unreachable".into())));
+    let failed_view = text(&draw(&app, 120, 40, Theme::default()));
+    assert!(failed_view.contains("esc back to start"), "{failed_view}");
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.top().title(), "Review start");
+
+    // 2. Global toast bar renders session.notice on StartScreen (via App::draw)!
+    app.update(Msg::Done(Outcome::Ok("copied to the clipboard".into())));
+    let mut toast_buf = Buffer::empty(Rect::new(0, 0, 120, 40));
+    app.draw(&mut toast_buf, Rect::new(0, 0, 120, 40));
+    let toast_view = text(&toast_buf);
+    assert!(
+        toast_view.contains("✓ copied to the clipboard"),
+        "{toast_view}"
+    );
+
+    // 3. StartScreen -> LiveScreen -> FindingsScreen (0 findings): clean summary,
+    //    Detail -> Esc -> List -> Esc -> StartScreen, and q quits without QuitDialog!
+    let mut app = open(review::start(start_data()));
+    keys(&mut app, &[KeyCode::Enter]);
+    let clean = rio_core::Report::empty(rio_core::ReportStatus::Complete);
+    app.update(Msg::Review(ReviewEvent::Done {
+        report: Box::new(clean),
+    }));
+    assert_eq!(app.top().title(), "Findings");
+    let findings_view = text(&draw(&app, 120, 40, Theme::default()));
+    assert!(
+        findings_view.contains("0 findings — passed cleanly")
+            && findings_view.contains("Review summary"),
+        "{findings_view}"
+    );
+    // Enter opens Detail; 1st Esc returns to List; 2nd Esc returns to StartScreen.
+    keys(&mut app, &[KeyCode::Enter]);
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.top().title(), "Findings");
+    keys(&mut app, &[KeyCode::Esc]);
+    assert_eq!(app.top().title(), "Review start");
+
+    // 0-finding review quits directly without nagging with QuitDialog.
+    keys(&mut app, &[KeyCode::Enter]);
+    app.update(Msg::Review(ReviewEvent::Done {
+        report: Box::new(rio_core::Report::empty(rio_core::ReportStatus::Complete)),
+    }));
+    assert_eq!(keys(&mut app, &[KeyCode::Char('q')]), vec![Effect::Quit]);
+}
+
+#[test]
+fn export_asks_before_overwriting_existing_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path().join("existing.md");
+    std::fs::write(&existing, "old content").unwrap();
+    let mut f = findings_data();
+    f.export.path = existing.display().to_string();
+    let mut app = open(review::findings(f));
+    keys(&mut app, &[KeyCode::Char('x')]);
+    assert_eq!(app.top().title(), "Export");
+    // First Enter triggers overwrite confirmation instead of writing immediately.
+    assert!(keys(&mut app, &[KeyCode::Enter]).is_empty());
+    let prompt = text(&draw(&app, 120, 40, Theme::default()));
+    assert!(prompt.contains("exists — overwrite?"), "{prompt}");
+    // Pressing 'n' cancels overwrite cleanly.
+    assert!(keys(&mut app, &[KeyCode::Char('n')]).is_empty());
+    // Pressing Enter then 'y' confirms overwrite and emits Export.
+    assert!(keys(&mut app, &[KeyCode::Enter]).is_empty());
+    let effects = keys(&mut app, &[KeyCode::Char('y')]);
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Export { format, .. } if format == "md"))
+    );
 }
 
 // ---------------------------------------------------------------- live

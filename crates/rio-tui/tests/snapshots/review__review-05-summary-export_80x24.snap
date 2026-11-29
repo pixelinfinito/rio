@@ -16,7 +16,7 @@ expression: "common::lines(&buf)"
   ║                                                                          ║  
   ║  DESTINATION                                                             ║  
   ║   ./rio-review-parser-guards.md▏                                         ║  
-  ║  tab completes paths · existing file asks before overwrite               ║  
+  ║  tab next field · existing file asks before overwrite                    ║  
   ║                                                                          ║  
   ║  OPTIONS                                                                 ║  
   ║   [x] copy to clipboard (OSC 52)                                         ║  

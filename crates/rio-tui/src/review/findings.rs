@@ -638,6 +638,11 @@ impl Screen for FindingsScreen {
             KeyCode::Char('x') => {
                 return Action::Push(Box::new(export::ExportScreen::new(self.data.clone())));
             }
+            KeyCode::Esc if self.pane == Pane::Detail || self.pane == Pane::Filters => {
+                self.pane = Pane::List;
+                return Action::Many(vec![]);
+            }
+            // From List pane, Esc falls through to Action::None so App pops back to StartScreen.
             _ => {}
         }
         Action::None
@@ -755,7 +760,7 @@ impl FindingsScreen {
             ],
         );
         if right > x + 30 {
-            c.put_right(right, 2, &[run("sort: policy ▾", Token::Faint, Token::Bg)]);
+            c.put_right(right, 2, &[run("sort: policy", Token::Faint, Token::Bg)]);
         }
         hrule(c, 3, x, d2);
         let footer = h.saturating_sub(4);
@@ -912,13 +917,38 @@ impl FindingsScreen {
             );
         }
         if shown.is_empty() {
-            put_in(
-                c,
-                x + 2,
-                4,
-                right,
-                &[run("nothing matches this filter", Token::Faint, Token::Bg)],
-            );
+            if data.report.findings.is_empty() && data.report.risks.is_empty() {
+                let clean_msg = if data.report.status == rio_core::ReportStatus::Complete {
+                    "✓ 0 findings — passed cleanly"
+                } else {
+                    "0 findings (review incomplete)"
+                };
+                let fg = if data.report.status == rio_core::ReportStatus::Complete {
+                    Token::Pass
+                } else {
+                    Token::Warn
+                };
+                put_in(c, x + 2, 4, right, &[bold(clean_msg, fg, Token::Bg)]);
+                put_in(
+                    c,
+                    x + 2,
+                    6,
+                    right,
+                    &[run(
+                        "esc back to start · x export · q quit",
+                        Token::Faint,
+                        Token::Bg,
+                    )],
+                );
+            } else {
+                put_in(
+                    c,
+                    x + 2,
+                    4,
+                    right,
+                    &[run("nothing matches this filter", Token::Faint, Token::Bg)],
+                );
+            }
         }
     }
 
@@ -926,6 +956,60 @@ impl FindingsScreen {
         let data = &*self.data;
         let h = c.height();
         let Some(f) = self.focused() else {
+            if data.report.findings.is_empty() && data.report.risks.is_empty() {
+                let r = &data.report;
+                put_in(
+                    c,
+                    x,
+                    2,
+                    right,
+                    &[bold("Review summary", Token::Fg, Token::Bg)],
+                );
+                let passed = r
+                    .checks
+                    .iter()
+                    .filter(|ch| matches!(ch.outcome, rio_core::CheckOutcome::Passed { .. }))
+                    .count();
+                let skipped = r
+                    .checks
+                    .iter()
+                    .filter(|ch| matches!(ch.outcome, rio_core::CheckOutcome::Skipped { .. }))
+                    .count();
+                let failed = r
+                    .checks
+                    .iter()
+                    .filter(|ch| matches!(ch.outcome, rio_core::CheckOutcome::Failed { .. }))
+                    .count();
+                put_in(
+                    c,
+                    x,
+                    4,
+                    right,
+                    &[run(
+                        format!("✓ {passed} checks passed · {skipped} skipped · {failed} failed"),
+                        Token::Dim,
+                        Token::Bg,
+                    )],
+                );
+                if let Some(profile) = &r.review.profile {
+                    put_in(
+                        c,
+                        x,
+                        5,
+                        right,
+                        &[run(format!("profile: {profile}"), Token::Faint, Token::Bg)],
+                    );
+                }
+                for (i, note) in r.footer.notes.iter().take(6).enumerate() {
+                    put_in(
+                        c,
+                        x,
+                        7 + i as u16,
+                        right,
+                        &[run(format!("· {note}"), Token::Faint, Token::Bg)],
+                    );
+                }
+            }
             return;
         };
         let footer = h.saturating_sub(3);

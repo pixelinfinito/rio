@@ -37,4 +37,4 @@
                       │                                                         │                                       
                       │                                                         │                                       
  41 findings across 9 PRs and 3 branches · registry lives on the endpoint · exits 2 without one                         
- ↑↓ move  f status  r rule  ⏎ timeline  d dismiss…   S proposals  j json  esc back                                      
+ ↑↓ move  f status  r rule  ⏎ timeline  d dismiss…   S proposals  y copy json  esc back                                 

@@ -1,26 +1,32 @@
 //! I6 — connect to an existing endpoint, as `rio init --endpoint URL --token-stdin`.
 
-use ratatui::crossterm::event::{KeyCode, KeyEvent};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use super::{
     InitData, TokenSource,
-    widgets::{
-        Radio, chip, clip, content_end, header, heading, hint_row, key_hint, masked_field, radio,
-        rule, text_field,
-    },
+    repo_init::RepoInit,
+    widgets::{Radio, chip, clip, content_end, header, heading, hint_row, key_hint, radio, rule},
 };
 use crate::{
     Action, Effect, Msg, Outcome, Screen, Session,
     canvas::{Canvas, Run, bold, pad, run},
     chrome::{Board, Key, key, keybar, quiet, status},
     theme::Token,
+    widgets::{InputOutcome, TextInput},
 };
 
 const KEYS: &[Key] = &[
     key("tab", "field"),
     key("↑↓", "token source"),
-    key("⏎", "connect"),
+    key("⏎", "next/connect"),
     key("esc", "back"),
+];
+
+const CONNECTED_KEYS: &[Key] = &[
+    key("↑↓", "action"),
+    key("⏎", "continue"),
+    key("esc", "back"),
+    key("q", "quit"),
 ];
 
 /// The form's fields, in `tab` order.
@@ -29,6 +35,7 @@ pub enum Field {
     Url,
     Source,
     Token,
+    Submit,
 }
 
 /// An endpoint URL `rio init --endpoint` accepts: HTTPS, or plain HTTP to loopback.
@@ -45,27 +52,33 @@ pub fn valid_url(url: &str) -> bool {
     !rest.is_empty() && !rest.chars().any(char::is_whitespace)
 }
 
-/// I6: endpoint URL and API token source.
+/// I6: endpoint URL and API token source, plus post-connect next-actions state.
 pub struct ConnectExisting {
     data: InitData,
-    url: String,
+    url_input: TextInput,
     source: TokenSource,
     focus: Field,
-    /// The token as typed (the terminal's stand-in for stdin); never drawn.
-    token: String,
+    token_input: TextInput,
     problem: Option<String>,
     outcome: Option<Outcome>,
+    connected_summary: Option<String>,
+    post_choice: usize,
 }
 
 impl ConnectExisting {
     pub fn new(data: InitData) -> Self {
+        let mut url_input = TextInput::new(data.connect.url.clone());
+        url_input.editing = true;
+        let token_input = TextInput::new("").masked();
         Self {
-            url: data.connect.url.clone(),
+            url_input,
             source: data.connect.source,
             focus: Field::Url,
-            token: String::new(),
+            token_input,
             problem: None,
             outcome: None,
+            connected_summary: None,
+            post_choice: 0,
             data,
         }
     }
@@ -74,40 +87,91 @@ impl ConnectExisting {
         self.focus
     }
 
+    fn order(&self) -> &'static [Field] {
+        match self.source {
+            TokenSource::Stdin => &[Field::Url, Field::Source, Field::Token, Field::Submit],
+            TokenSource::Env => &[Field::Url, Field::Source, Field::Submit],
+        }
+    }
+
+    fn set_focus(&mut self, field: Field) {
+        self.url_input.editing = false;
+        self.token_input.editing = false;
+        self.focus = field;
+        match field {
+            Field::Url => self.url_input.editing = true,
+            Field::Token => self.token_input.editing = true,
+            Field::Source | Field::Submit => {}
+        }
+    }
+
     fn next_field(&mut self, back: bool) {
-        let order: &[Field] = match self.source {
-            TokenSource::Stdin => &[Field::Url, Field::Source, Field::Token],
-            TokenSource::Env => &[Field::Url, Field::Source],
-        };
+        let order = self.order();
         let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
         let n = order.len();
-        self.focus = order[if back { (i + n - 1) % n } else { (i + 1) % n }];
+        let next = order[if back { (i + n - 1) % n } else { (i + 1) % n }];
+        self.set_focus(next);
+    }
+
+    fn active_input(&self) -> Option<&TextInput> {
+        match self.focus {
+            Field::Url => Some(&self.url_input),
+            Field::Token => Some(&self.token_input),
+            Field::Source | Field::Submit => None,
+        }
+    }
+
+    fn active_input_mut(&mut self) -> Option<&mut TextInput> {
+        match self.focus {
+            Field::Url => Some(&mut self.url_input),
+            Field::Token => Some(&mut self.token_input),
+            Field::Source | Field::Submit => None,
+        }
     }
 
     fn connect(&mut self) -> Action {
-        let url = self.url.trim().to_owned();
+        let url = self.url_input.value().trim().to_owned();
         if !valid_url(&url) {
             self.problem = Some("an https:// URL is needed (http only for loopback)".into());
+            self.set_focus(Field::Url);
             return Action::Many(vec![]);
         }
         let mut args = vec!["init".to_owned(), "--endpoint".into(), url];
         match self.source {
             TokenSource::Stdin => {
-                if self.token.trim().is_empty() {
+                let tok = self.token_input.value().trim();
+                if tok.is_empty() {
                     self.problem = Some("paste the API token first".into());
-                    self.focus = Field::Token;
+                    self.set_focus(Field::Token);
                     return Action::Many(vec![]);
                 }
                 args.push("--token-stdin".into());
                 self.data
                     .handoff
-                    .set_secret(Some(("stdin".into(), self.token.trim().to_owned())));
+                    .set_secret(Some(("stdin".into(), tok.to_owned())));
             }
             TokenSource::Env => self.data.handoff.set_secret(None),
         }
         self.problem = None;
         self.data.handoff.set_args(args.clone());
         Action::Effect(Effect::Start(args))
+    }
+
+    fn post_actions(&self) -> Vec<(&'static str, &'static str)> {
+        let mut items = Vec::new();
+        if self.data.repo_root.is_some() && !self.data.repo_has_default_profile {
+            items.push((
+                "Initialize this repository (.rio/profiles/default.yaml)",
+                "Pick reviewer & verifier models so hosted reviews work right away.",
+            ));
+        }
+        items.push((
+            "Open rio review",
+            "Start reviewing changes against the connected endpoint.",
+        ));
+        items.push(("Back to setup modes", "Return to previous setup screen."));
+        items.push(("Quit", "Leave setup and return to your shell."));
+        items
     }
 }
 
@@ -119,14 +183,73 @@ impl Screen for ConnectExisting {
         Board::V2
     }
     fn keys(&self) -> &'static [Key] {
-        KEYS
+        if self.connected_summary.is_some() {
+            CONNECTED_KEYS
+        } else {
+            KEYS
+        }
     }
     fn wants_text(&self) -> bool {
-        matches!(self.focus, Field::Url | Field::Token)
+        self.connected_summary.is_none() && self.active_input().is_some_and(|i| i.editing)
     }
 
     fn draw(&self, c: &mut Canvas<'_>, _session: &Session) {
         c.clear(Token::Bg);
+        let right = c.width().saturating_sub(2);
+        let w = c.width();
+        let end = content_end(c);
+
+        if let Some(summary) = &self.connected_summary {
+            header(
+                c,
+                "rio init · connected",
+                &[
+                    status("✓ connected", Token::Pass),
+                    quiet(format!("rio {}", self.data.version)),
+                ],
+            );
+            c.put(2, 2, &bold("Endpoint connected", Token::Pass, Token::Bg));
+            clip(
+                c,
+                2,
+                3,
+                right,
+                &[run(summary.as_str(), Token::Dim, Token::Bg)],
+            );
+            rule(c, 5);
+            let mut y = 7u16;
+            clip(c, 2, y, right, &[heading("NEXT STEPS")]);
+            y += 2;
+            for (i, (label, desc)) in self.post_actions().iter().enumerate() {
+                if y + 1 > end {
+                    break;
+                }
+                let focused = i == self.post_choice;
+                radio(
+                    c,
+                    y,
+                    2,
+                    w,
+                    Radio {
+                        label,
+                        chosen: focused,
+                        focused,
+                        note: None,
+                        tag: (i == 0).then(|| run("recommended", Token::Pass, Token::Bg)),
+                    },
+                );
+                let bg = if focused { Token::Raise } else { Token::Bg };
+                if focused {
+                    c.fill(y + 1, 0, w, bg);
+                    c.put(0, y + 1, &run("▌", Token::Signal, bg));
+                }
+                clip(c, 6, y + 1, right, &[run(*desc, Token::Faint, bg)]);
+                y += 3;
+            }
+            keybar(c, CONNECTED_KEYS);
+            return;
+        }
+
         header(
             c,
             "rio init · --endpoint",
@@ -135,9 +258,6 @@ impl Screen for ConnectExisting {
                 quiet(format!("rio {}", self.data.version)),
             ],
         );
-        let w = c.width();
-        let end = content_end(c);
-        let right = w.saturating_sub(2);
         c.put(
             2,
             2,
@@ -171,17 +291,25 @@ impl Screen for ConnectExisting {
 
         line(c, &mut y, 2, &[heading("ENDPOINT")]);
         if y <= end {
-            text_field(c, 2, y, 60.min(right - 2), &self.url, true, Token::Raise);
+            self.url_input.draw(
+                c,
+                2,
+                y,
+                usize::from(60.min(right.saturating_sub(2))),
+                self.focus == Field::Url,
+                "https://rio.<subdomain>.workers.dev",
+            );
             mark(c, y, self.focus == Field::Url);
         }
         y += 1;
         let policy = "HTTPS (plain http only for loopback development)";
-        let check = if self.url.trim().is_empty() {
+        let trimmed_url = self.url_input.value().trim();
+        let check = if trimmed_url.is_empty() {
             [
                 run("·", Token::Faint, Token::Bg),
                 run(policy, Token::Faint, Token::Bg),
             ]
-        } else if valid_url(self.url.trim()) {
+        } else if valid_url(trimmed_url) {
             [
                 run("✓", Token::Pass, Token::Bg),
                 run(policy, Token::Dim, Token::Bg),
@@ -218,13 +346,13 @@ impl Screen for ConnectExisting {
         for (source, label, note) in [
             (
                 TokenSource::Stdin,
-                "read from stdin",
-                "your-secret-manager read rio-api-token | rio init … --token-stdin",
+                "paste token (saved privately, mode 0600)",
+                "stored in your Rio config dir · CLI equivalent: rio init --endpoint URL --token-stdin",
             ),
             (
                 TokenSource::Env,
-                "RIO_API_TOKEN",
-                "environment variable · takes precedence over the stored token",
+                "RIO_API_TOKEN env var",
+                "read from environment at review time · takes precedence over any stored token",
             ),
         ] {
             let chosen = self.source == source;
@@ -261,13 +389,19 @@ impl Screen for ConnectExisting {
             match self.source {
                 TokenSource::Stdin => {
                     let focused = self.focus == Field::Token;
-                    let bg = if focused { Token::Raise } else { Token::Panel };
                     let cells = 40.min(right.saturating_sub(13 + 22));
-                    masked_field(c, 13, y, cells, self.token.chars().count(), focused, bg);
-                    let (text, fg) = if self.token.is_empty() {
-                        ("· paste it here, echo off", Token::Faint)
+                    self.token_input.draw(
+                        c,
+                        13,
+                        y,
+                        usize::from(cells),
+                        focused,
+                        "paste token here",
+                    );
+                    let (text, fg) = if self.token_input.is_empty() {
+                        ("· paste here, echo off", Token::Faint)
                     } else {
-                        ("✓ received on stdin", Token::Pass)
+                        ("✓ token entered", Token::Pass)
                     };
                     clip(c, 15 + cells, y, right, &[run(text, fg, Token::Bg)]);
                     mark(c, y, focused);
@@ -286,10 +420,13 @@ impl Screen for ConnectExisting {
 
         line(c, &mut y, 2, &[heading("WRITES")]);
         let config = self.data.config_file();
-        let mut writes = vec![(config, "endpoint.url · other machine settings preserved")];
+        let mut writes = vec![(
+            config,
+            "endpoint.url · existing deployment settings preserved",
+        )];
         if self.source == TokenSource::Stdin {
             writes.push((
-                format!("{}/ (private dir)", self.data.config_dir),
+                format!("{}/credentials", self.data.config_dir),
                 "API token · mode 0600",
             ));
         }
@@ -348,6 +485,9 @@ impl Screen for ConnectExisting {
         }
 
         let hy = hint_row(c);
+        if self.focus == Field::Submit {
+            mark(c, hy, true);
+        }
         let x = chip(c, 2, hy, "⏎ connect", 11);
         let mut runs = vec![run("   ", Token::Fg, Token::Bg)];
         runs.extend(key_hint("esc", "back to modes", Token::Bg));
@@ -356,9 +496,6 @@ impl Screen for ConnectExisting {
             (Some(problem), _) => Some(run(format!("✕ {problem}"), Token::Fail, Token::Bg)),
             (None, Some(Outcome::Failed(error))) => {
                 Some(run(format!("✕ {error}"), Token::Fail, Token::Bg))
-            }
-            (None, Some(Outcome::Ok(text))) => {
-                Some(run(format!("✓ {text}"), Token::Pass, Token::Bg))
             }
             _ => None,
         };
@@ -369,53 +506,121 @@ impl Screen for ConnectExisting {
     }
 
     fn on_key(&mut self, key: KeyEvent, _session: &mut Session) -> Action {
+        if self.connected_summary.is_some() {
+            let count = self.post_actions().len();
+            return match key.code {
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.post_choice = self.post_choice.saturating_sub(1);
+                    Action::None
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.post_choice = (self.post_choice + 1).min(count - 1);
+                    Action::None
+                }
+                KeyCode::Esc => Action::Pop,
+                KeyCode::Enter => {
+                    let needs_repo =
+                        self.data.repo_root.is_some() && !self.data.repo_has_default_profile;
+                    let idx = self.post_choice;
+                    if needs_repo && idx == 0 {
+                        return Action::Push(Box::new(RepoInit::for_repo(
+                            self.data.clone(),
+                            "init:write-profile",
+                        )));
+                    }
+                    let offset = usize::from(needs_repo);
+                    match idx.saturating_sub(offset) {
+                        0 => Action::Effect(Effect::Step("init:first-review".into())),
+                        1 => Action::Pop,
+                        _ => Action::Effect(Effect::Quit),
+                    }
+                }
+                _ => Action::None,
+            };
+        }
+
+        if key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::CONTROL) {
+            return self.connect();
+        }
+
         match key.code {
-            KeyCode::Tab => self.next_field(false),
-            KeyCode::BackTab => self.next_field(true),
-            KeyCode::Enter => return self.connect(),
-            KeyCode::Esc => return Action::Pop,
-            KeyCode::Up => self.source = TokenSource::Stdin,
-            KeyCode::Down => {
+            KeyCode::Tab => {
+                self.next_field(false);
+                return Action::None;
+            }
+            KeyCode::BackTab => {
+                self.next_field(true);
+                return Action::None;
+            }
+            KeyCode::Esc => {
+                if let Some(input) = self.active_input_mut()
+                    && input.editing
+                {
+                    input.editing = false;
+                    return Action::None;
+                }
+                return Action::Pop;
+            }
+            _ => {}
+        }
+
+        if let Some(input) = self.active_input_mut() {
+            if !input.editing {
+                match key.code {
+                    KeyCode::Char('i') => {
+                        input.editing = true;
+                        return Action::None;
+                    }
+                    KeyCode::Enter => {
+                        self.next_field(false);
+                        return Action::None;
+                    }
+                    _ => return Action::None,
+                }
+            }
+            match input.on_key(key) {
+                InputOutcome::Handled => {
+                    self.problem = None;
+                    return Action::None;
+                }
+                InputOutcome::Blurred => return Action::None,
+                InputOutcome::Submitted => {
+                    // Advance to next field; on Token, advance to Submit (or connect if URL valid).
+                    self.next_field(false);
+                    return Action::None;
+                }
+                InputOutcome::Ignored => return Action::None,
+            }
+        }
+
+        match (self.focus, key.code) {
+            (Field::Source, KeyCode::Up | KeyCode::Char('k')) => {
+                self.source = TokenSource::Stdin;
+            }
+            (Field::Source, KeyCode::Down | KeyCode::Char('j')) => {
                 self.source = TokenSource::Env;
-                if self.focus == Field::Token {
-                    self.focus = Field::Source;
-                }
             }
-            KeyCode::Backspace => {
-                match self.focus {
-                    Field::Url => {
-                        self.url.pop();
-                    }
-                    Field::Token => {
-                        self.token.pop();
-                    }
-                    Field::Source => {}
-                }
-                self.problem = None;
-            }
-            KeyCode::Char(ch) => match self.focus {
-                Field::Url => {
-                    self.url.push(ch);
-                    self.problem = None;
-                }
-                Field::Token => {
-                    self.token.push(ch);
-                    self.problem = None;
-                }
-                Field::Source => match ch {
-                    'k' => self.source = TokenSource::Stdin,
-                    'j' => self.source = TokenSource::Env,
-                    _ => {}
-                },
-            },
+            (Field::Source, KeyCode::Enter) => self.next_field(false),
+            (Field::Submit, KeyCode::Enter) => return self.connect(),
             _ => {}
         }
         Action::None
     }
 
     fn on_msg(&mut self, msg: &Msg, _session: &mut Session) -> Action {
-        if let Msg::Done(outcome @ (Outcome::Ok(_) | Outcome::Failed(_))) = msg {
-            self.outcome = Some(outcome.clone());
+        if let Msg::Done(outcome) = msg {
+            match outcome {
+                Outcome::Ok(text) => {
+                    self.outcome = Some(outcome.clone());
+                    self.connected_summary = Some(text.clone());
+                    self.url_input.editing = false;
+                    self.token_input.editing = false;
+                }
+                Outcome::Failed(_) => {
+                    self.outcome = Some(outcome.clone());
+                }
+                Outcome::Value(_, _) => {}
+            }
         }
         Action::None
     }

@@ -188,7 +188,7 @@ const KEYS: &[Key] = &[
     key("⏎", "timeline"),
     key("d", "dismiss…"),
     focus("S", "proposals"),
-    key("j", "json"),
+    key("y", "copy json"),
     key("esc", "back"),
 ];
 
@@ -361,7 +361,7 @@ impl Screen for HistoryScreen {
         let rows = self.rows().len();
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.cursor = self.cursor.saturating_sub(1),
-            KeyCode::Down if self.cursor + 1 < rows => {
+            KeyCode::Down | KeyCode::Char('j') if self.cursor + 1 < rows => {
                 self.cursor += 1;
             }
             KeyCode::Char('f') => {
@@ -396,7 +396,7 @@ impl Screen for HistoryScreen {
                     Action::Effect(Effect::Fetch("suppressions".into())),
                 ]);
             }
-            KeyCode::Char('j') => {
+            KeyCode::Char('y' | 'J') => {
                 if let Some(r) = self.focused()
                     && let Ok(json) = serde_json::to_string_pretty(r)
                 {

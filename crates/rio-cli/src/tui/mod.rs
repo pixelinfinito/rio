@@ -35,12 +35,20 @@ pub fn selected(s: Selection) -> bool {
         && s.ci.as_deref().is_none_or(str::is_empty)
 }
 
+/// Scope for `rio init` in the interactive UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InitScope {
+    Auto,
+    Repo,
+    Global,
+}
+
 /// `rio review` in the interactive UI: the start screen, the live run, the
 /// findings hub and what it opens, then the summary printed after it closes.
 pub async fn review(args: crate::ReviewArgs, started: String) -> u8 {
-    let start = match review::start_data(&args).await {
+    let start = match review::start_data_fast(&args) {
         Ok(start) => start,
-        // Without a repository or a valid configuration there is nothing to
+        // Without a repository or a valid machine configuration there is nothing to
         // show: stream the error exactly as without the UI.
         Err(()) => return crate::stream_review(args, started).await,
     };
@@ -48,11 +56,13 @@ pub async fn review(args: crate::ReviewArgs, started: String) -> u8 {
     let shared = review::Shared::new(&args, started);
     let runtime = tokio::runtime::Handle::current();
     let host_shared = shared.clone();
+    let probe_args = review::ProbeArgs::from_review(&args);
     let outcome = tokio::task::spawn_blocking(move || {
         let on_report = review::findings_builder(host_shared.clone());
         let mut app = rio_tui::App::new(rio_tui::review::start_with(start, on_report), theme);
         app.globals = Some(rio_tui::guide::globals());
         let (reply, messages) = std::sync::mpsc::channel();
+        review::spawn_start_probes(&runtime, reply.clone(), probe_args);
         let mut host = review::ReviewHost::new(host_shared, runtime, reply.clone());
         let mut guard = rio_tui::terminal::Guard::enter()?;
         // Diagnostics written to stderr would tear the screen: while the UI
@@ -139,19 +149,23 @@ pub async fn qa(args: crate::ReviewArgs) -> u8 {
     }
 }
 
-/// `rio init` in the interactive UI: mode, configure with the plan, deploy
-/// with progress, the failure or the deployed result, or connect an existing
-/// endpoint. After it closes: the GitHub App step when `--github-app` was
-/// given, the summary, and the exit code `rio init` returns without the UI.
-pub async fn init(github_app: bool, github_org: Option<String>) -> u8 {
-    let data = init::init_data().await;
+/// `rio init` in the interactive UI: state-aware repository hub or global
+/// onboarding, configure with searchable models and dry-run plan, deploy with
+/// progress, resumable failure, deployed result, or connect an existing endpoint.
+pub async fn init(github_app: bool, github_org: Option<String>, scope: InitScope) -> u8 {
+    let data = init::init_data_fast(scope == InitScope::Repo);
     let theme = rio_tui::Theme::select(false, false);
     let runtime = tokio::runtime::Handle::current();
     let outcome = tokio::task::spawn_blocking(move || {
         let handoff = data.handoff.clone();
-        let mut app = rio_tui::App::new(rio_tui::init::choose_mode(data), theme);
+        let entry =
+            rio_tui::init::entry(data, scope == InitScope::Repo, scope == InitScope::Global);
+        let mut app = rio_tui::App::new(entry, theme);
         app.globals = Some(rio_tui::guide::globals());
         let (reply, messages) = std::sync::mpsc::channel();
+        if scope != InitScope::Repo {
+            init::spawn_preflight_probes(&runtime, reply.clone());
+        }
         let mut host = init::InitHost::new(runtime, reply.clone(), handoff);
         let mut guard = rio_tui::terminal::Guard::enter()?;
         let capture = StderrCapture::start(reply.clone());
@@ -164,10 +178,10 @@ pub async fn init(github_app: bool, github_org: Option<String>) -> u8 {
         }
         host.stop();
         let ended = host.ended.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        result.map(|()| (ended, host.first_review))
+        result.map(|()| (ended, host.first_review, host.repo_setup))
     })
     .await;
-    let (ended, first_review) = match outcome {
+    let (ended, first_review, repo_setup) = match outcome {
         Ok(Ok(ended)) => ended,
         Ok(Err(error)) => {
             eprintln!("rio: the interactive UI failed: {error}");
@@ -179,11 +193,13 @@ pub async fn init(github_app: bool, github_org: Option<String>) -> u8 {
             return 3;
         }
     };
-    let next = if first_review {
-        "Next: rio review opens the review start screen."
-    } else {
-        "Next: rio review"
-    };
+    if repo_setup {
+        return Box::pin(init(github_app, github_org, InitScope::Repo)).await;
+    }
+    if first_review {
+        return review(crate::ReviewArgs::default(), crate::utc_now()).await;
+    }
+    let next = "Next: rio review";
     match ended {
         init::Ended::Deployed(endpoint) => {
             let file = crate::config::config_directory()
@@ -212,6 +228,10 @@ pub async fn init(github_app: bool, github_org: Option<String>) -> u8 {
         init::Ended::ConnectFailed(error) => {
             eprintln!("{error}");
             2
+        }
+        init::Ended::ProfileWritten(path) => {
+            let _ = crate::write_stdout(format!("Saved profile {path}\n{next}\n").as_bytes());
+            0
         }
         init::Ended::Local => {
             let _ = crate::write_stdout(

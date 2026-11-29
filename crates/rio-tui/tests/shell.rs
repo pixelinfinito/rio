@@ -123,7 +123,7 @@ fn chrome_matches_the_v2_and_v3_boards() {
     const PUBLISH: &[Key] = &[
         focus("y", "publish"),
         key("n", "keep local"),
-        key("e", "edit selection"),
+        key("e", "inspect items"),
         key("↑↓", "preview item"),
         key("esc", "back"),
     ];

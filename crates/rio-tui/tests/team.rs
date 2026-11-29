@@ -804,13 +804,16 @@ fn p2_e_explains_that_publishing_posts_the_whole_preview() {
 #[test]
 fn p3_json_copies_the_focused_record_and_filters_narrow_the_list() {
     let mut app = App::new(history(history_data()), Theme::default());
-    let effects = app.update(press(KeyCode::Char('j')));
+    let effects = app.update(press(KeyCode::Char('y')));
     let [Effect::Copy(json)] = effects.as_slice() else {
         panic!("{effects:?}");
     };
     let copied: Value = serde_json::from_str(json).unwrap();
     assert!(copied["identity"].as_str().unwrap().starts_with("77ab"));
     assert_eq!(copied["fixed_in"], "#131 r1");
+    // Vim `j` moves selection down instead of copying JSON.
+    assert!(app.update(press(KeyCode::Char('j'))).is_empty());
+    app.update(press(KeyCode::Char('k')));
     // f: open → regression.
     app.update(press(KeyCode::Char('f')));
     assert!(text(&app, 120, 40).contains("rio findings --status open"));

@@ -1325,6 +1325,16 @@ fn endpoint_presets_submit_snapshots_and_cache_verification_without_local_comman
         let temp = repository();
         let root = temp.path();
         fs::write(root.join("a.txt"), "two\n").unwrap();
+        // Provide a personal default profile outside the repository root so
+        // the working tree snapshot stays at the exact 3 expected contents.
+        let cfg_temp = tempfile::tempdir().unwrap();
+        let personal_profiles = cfg_temp.path().join("profiles");
+        fs::create_dir_all(&personal_profiles).unwrap();
+        fs::write(
+            personal_profiles.join("default.yaml"),
+            "version: 1\nname: rio-default\nextends: rio/base\nmodels:\n  default: openrouter/anthropic/claude-sonnet-4.6\n  verifier: openrouter/openai/gpt-5.4\n",
+        )
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = listener.local_addr().unwrap();
@@ -1461,6 +1471,7 @@ fn endpoint_presets_submit_snapshots_and_cache_verification_without_local_comman
             command.env("RIO_GRAPH_BUDGET_SECS", budget);
         }
         let output = command
+            .env("RIO_CONFIG_DIR", cfg_temp.path())
             .env("RIO_ENDPOINT_URL", format!("http://{address}"))
             .env("RIO_API_TOKEN", "long-enough-api-token-32-characters")
             .args(["review", "--format", "json"])
@@ -1547,7 +1558,17 @@ fn changing_endpoint_does_not_forward_the_previous_deployment_credential() {
         .success();
     let document: toml::Value =
         toml::from_str(&fs::read_to_string(directory.join("config.toml")).unwrap()).unwrap();
-    assert!(document.get("deployment").is_none());
+    // `[deployment]` metadata is preserved when connecting another endpoint,
+    // while the previous `credentials` file is removed and the old deployment
+    // secret is never forwarded to the new URL.
+    assert!(document.get("deployment").is_some());
+    assert_eq!(
+        document
+            .get("endpoint")
+            .and_then(|e| e.get("url"))
+            .and_then(toml::Value::as_str),
+        Some("https://new.example.com")
+    );
     assert!(!directory.join("credentials").exists());
 }
 
@@ -2697,6 +2718,15 @@ fn a_stop_signalled_twice_cancels_the_endpoint_review_before_leaving() {
         let temp = repository();
         let root = temp.path();
         fs::write(root.join("a.txt"), "two\n").unwrap();
+        // Provide a personal default profile with configured models (as created by `rio init`)
+        // without modifying the repository working tree under review.
+        let personal_profiles = root.join("user-config/profiles");
+        fs::create_dir_all(&personal_profiles).unwrap();
+        fs::write(
+            personal_profiles.join("default.yaml"),
+            "version: 1\nname: rio-default\nextends: rio/base\nmodels:\n  default: openrouter/anthropic/claude-sonnet-4.6\n  verifier: openrouter/openai/gpt-5.4\n",
+        )
+        .unwrap();
         // Set when the CLI is where the stop should meet it.
         let reached = Arc::new(AtomicBool::new(false));
         let flag = reached.clone();
@@ -3277,4 +3307,308 @@ fn profile_validate_reports_council_families_and_unconfigured_members() {
         !stderr.contains("unconfigured") && !stderr.contains("will be skipped"),
         "{stderr}"
     );
+}
+
+#[test]
+fn profile_init_scaffolds_valid_profile_and_refuses_silent_overwrite() {
+    let temp = repository();
+    let root = temp.path();
+
+    rio(root)
+        .args([
+            "profile",
+            "init",
+            "--default-model",
+            "openrouter/anthropic/claude-sonnet-4.6",
+            "--verifier-model",
+            "openrouter/openai/gpt-5.4",
+            "--posture",
+            "balanced",
+        ])
+        .assert()
+        .success();
+
+    let path = root.join(".rio/profiles/default.yaml");
+    assert!(path.exists());
+    let yaml = fs::read_to_string(&path).unwrap();
+    assert!(yaml.contains("version: 1"), "{yaml}");
+    assert!(yaml.contains("extends: rio/base"), "{yaml}");
+    assert!(
+        yaml.contains("default: openrouter/anthropic/claude-sonnet-4.6"),
+        "{yaml}"
+    );
+    assert!(
+        yaml.contains("verifier: openrouter/openai/gpt-5.4"),
+        "{yaml}"
+    );
+
+    // Must pass `rio profile validate`.
+    rio(root)
+        .args(["profile", "validate", "default"])
+        .assert()
+        .success();
+
+    // Refuses silent overwrite without --force (exit 2).
+    let refuse = rio(root)
+        .args(["profile", "init", "--default-model", "openai/gpt-5.4"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&refuse.stderr);
+    assert!(stderr.contains("--force"), "{stderr}");
+
+    // Overwrites cleanly with --force.
+    rio(root)
+        .args([
+            "profile",
+            "init",
+            "--force",
+            "--default-model",
+            "openai/gpt-5.4",
+            "--verifier-model",
+            "anthropic/claude-sonnet-4-6",
+        ])
+        .assert()
+        .success();
+    let updated = fs::read_to_string(&path).unwrap();
+    assert!(updated.contains("default: openai/gpt-5.4"), "{updated}");
+    assert!(
+        updated.contains("verifier: anthropic/claude-sonnet-4-6"),
+        "{updated}"
+    );
+}
+
+#[test]
+fn profile_models_updates_models_while_preserving_other_sections() {
+    let temp = repository();
+    let root = temp.path();
+    let dir = root.join(".rio/profiles");
+    fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("default.yaml");
+    fs::write(
+        &path,
+        "# Team profile comment\nversion: 1\nname: default\nextends: rio/base\nmodels:\n  default: openrouter/anthropic/claude-sonnet-4.6\n  verifier: openrouter/openai/gpt-5.4\nfail_on:\n  evidence: reproduced\n  categories: [defect]\n  states: [new]\n  rules: []\nsuppress:\n  - rule: lint/no-console\n",
+    )
+    .unwrap();
+
+    rio(root)
+        .args([
+            "profile",
+            "models",
+            "--default-model",
+            "openrouter/google/gemini-2.5-pro",
+            "--verifier-model",
+            "openrouter/anthropic/claude-opus-4.6",
+        ])
+        .assert()
+        .success();
+
+    let updated = fs::read_to_string(&path).unwrap();
+    assert!(updated.contains("# Team profile comment"), "{updated}");
+    assert!(
+        updated.contains("default: openrouter/google/gemini-2.5-pro"),
+        "{updated}"
+    );
+    assert!(
+        updated.contains("verifier: openrouter/anthropic/claude-opus-4.6"),
+        "{updated}"
+    );
+    assert!(updated.contains("fail_on:"), "{updated}");
+    assert!(updated.contains("lint/no-console"), "{updated}");
+    rio(root)
+        .args(["profile", "validate", "default"])
+        .assert()
+        .success();
+
+    // --global reports exit 2 when no personal profile exists yet, then updates it once present.
+    rio(root)
+        .args([
+            "profile",
+            "models",
+            "--global",
+            "--default-model",
+            "anthropic/claude-sonnet-4-6",
+            "--verifier-model",
+            "openai/gpt-5.4",
+        ])
+        .assert()
+        .code(2);
+    let global_dir = root.join("user-config/profiles");
+    fs::create_dir_all(&global_dir).unwrap();
+    let global_profile = global_dir.join("default.yaml");
+    fs::write(
+        &global_profile,
+        "version: 1\nname: rio-default\nextends: rio/base\nmodels:\n  default: openrouter/anthropic/claude-sonnet-4.6\n  verifier: openrouter/openai/gpt-5.4\n",
+    )
+    .unwrap();
+    rio(root)
+        .args([
+            "profile",
+            "models",
+            "--global",
+            "--default-model",
+            "anthropic/claude-sonnet-4-6",
+            "--verifier-model",
+            "openai/gpt-5.4",
+        ])
+        .assert()
+        .success();
+    let global_yaml = fs::read_to_string(&global_profile).unwrap();
+    assert!(
+        global_yaml.contains("default: anthropic/claude-sonnet-4-6"),
+        "{global_yaml}"
+    );
+    assert!(
+        global_yaml.contains("verifier: openai/gpt-5.4"),
+        "{global_yaml}"
+    );
+}
+
+#[test]
+fn init_scope_flags_and_endpoint_connect_preserve_deployment() {
+    let temp = repository();
+    let root = temp.path();
+
+    // Mutually exclusive --repo and --global exit 2.
+    rio(root)
+        .args(["init", "--repo", "--global"])
+        .assert()
+        .code(2);
+
+    // --repo outside a Git repository exits 3.
+    let non_git = tempfile::tempdir().unwrap();
+    let out = rio(non_git.path())
+        .args(["init", "--repo", "--no-tui"])
+        .assert()
+        .code(3)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("Git repository"), "{stderr}");
+
+    // --repo inside a Git repo creates .rio/profiles/default.yaml without cf/docker on PATH.
+    rio(root)
+        .env("PATH", "")
+        .args([
+            "init",
+            "--repo",
+            "--no-tui",
+            "--default-model",
+            "openrouter/anthropic/claude-sonnet-4.6",
+            "--verifier-model",
+            "openrouter/openai/gpt-5.4",
+        ])
+        .assert()
+        .success();
+    assert!(root.join(".rio/profiles/default.yaml").exists());
+
+    // Connecting an endpoint preserves existing [deployment] metadata in config.toml.
+    let cfg_dir = root.join("user-config");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "[deployment]\naccount_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\nworker_name = \"rio\"\n",
+    )
+    .unwrap();
+    rio(root)
+        .args([
+            "init",
+            "--endpoint",
+            "https://rio.example.workers.dev",
+            "--token-stdin",
+        ])
+        .write_stdin("tok-preserved-deployment-test-123456\n")
+        .assert()
+        .success();
+    let cfg = fs::read_to_string(cfg_dir.join("config.toml")).unwrap();
+    assert!(
+        cfg.contains("url = \"https://rio.example.workers.dev\""),
+        "{cfg}"
+    );
+    assert!(
+        cfg.contains("account_id = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\""),
+        "{cfg}"
+    );
+    assert!(cfg_dir.join("credentials").exists());
+}
+
+#[test]
+fn review_missing_profile_gives_actionable_init_guidance() {
+    let temp = repository();
+    let root = temp.path();
+
+    // Explicit --profile default when missing exits 2 with actionable guidance.
+    let out = rio(root)
+        .args(["review", "--no-tui", "--offline", "--profile", "default"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("rio profile init") && stderr.contains("rio init --repo"),
+        "{stderr}"
+    );
+
+    // Online review with an endpoint configured but no default.yaml (implicit rio/base empty models)
+    // exits 2 with actionable guidance instead of cryptic empty-model error.
+    let cfg_dir = root.join("user-config");
+    fs::create_dir_all(&cfg_dir).unwrap();
+    fs::write(
+        cfg_dir.join("config.toml"),
+        "[endpoint]\nurl = \"https://rio.example.workers.dev\"\n",
+    )
+    .unwrap();
+    let out = rio(root)
+        .args(["review", "--no-tui", "--preset", "quick"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("rio profile init") && stderr.contains("--offline"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn cli_help_subcommands_have_descriptions() {
+    let temp = tempfile::tempdir().unwrap();
+    for args in [
+        &["--help"][..],
+        &["review", "--help"][..],
+        &["init", "--help"][..],
+        &["profile", "--help"][..],
+        &["doctor", "--help"][..],
+    ] {
+        let out = rio(temp.path())
+            .args(args)
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        // Ensure Commands: section has descriptions (no bare command name lines).
+        let mut in_commands = false;
+        for line in stdout.lines() {
+            if line == "Commands:" {
+                in_commands = true;
+                continue;
+            }
+            if in_commands {
+                if line.trim().is_empty() || !line.starts_with("  ") {
+                    in_commands = false;
+                    continue;
+                }
+                let parts: Vec<&str> = line.split_whitespace().collect();
+                assert!(
+                    parts.len() >= 2,
+                    "command in `rio {}` lacks description: {line:?}",
+                    args.join(" ")
+                );
+            }
+        }
+    }
 }

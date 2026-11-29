@@ -282,7 +282,7 @@ const SPIN: [&str; 4] = ["⠼", "⠦", "⠧", "⠏"];
 const KEYS: &[Key] = &[
     key("↑↓←→", "cell"),
     focus("⏎", "open cell"),
-    key("l", "follow log"),
+    key("f", "follow log"),
     key("p", "pause queue"),
     key("c", "cancel cell"),
     key("^C", "stop, keep partial"),
@@ -295,6 +295,8 @@ pub(super) struct MatrixScreen {
     col: usize,
     /// The log follows the focused cell rather than the live one.
     follow_focus: bool,
+    /// User pressed Esc once while a QA run is still active.
+    esc_warned: bool,
     paused: bool,
     finished: bool,
     ticks: u64,
@@ -328,6 +330,7 @@ impl MatrixScreen {
             row,
             col,
             follow_focus: false,
+            esc_warned: false,
             paused: false,
             finished: false,
             ticks: 0,
@@ -1080,19 +1083,42 @@ impl Screen for MatrixScreen {
                     self.row += 1;
                 }
             }
-            KeyCode::Left | KeyCode::Char('h') => self.col = self.col.saturating_sub(1),
-            KeyCode::Right => {
+            KeyCode::Left | KeyCode::Char('h') => {
+                self.esc_warned = false;
+                self.col = self.col.saturating_sub(1);
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                self.esc_warned = false;
                 if self.col + 1 < cols {
                     self.col += 1;
                 }
             }
-            KeyCode::Enter | KeyCode::Char('3') => return self.open_cell(),
+            KeyCode::Enter | KeyCode::Char('3') => {
+                self.esc_warned = false;
+                return self.open_cell();
+            }
             KeyCode::Char('4') => {
+                self.esc_warned = false;
                 if let Some(ux) = &self.data.ux {
                     return Action::Push(Box::new(super::ux::UxScreen::new(ux.clone(), 1)));
                 }
             }
-            KeyCode::Char('l') => self.follow_focus = !self.follow_focus,
+            KeyCode::Char('f' | 'L') => {
+                self.esc_warned = false;
+                self.follow_focus = !self.follow_focus;
+            }
+            KeyCode::Esc if !self.finished => {
+                if !self.esc_warned {
+                    self.esc_warned = true;
+                    _session.notice = Some(Outcome::Ok(
+                        "QA run still active — press esc again to leave live view, or c to cancel cell".into(),
+                    ));
+                    _session.notice_tick = _session.ticks;
+                    return Action::Many(vec![]);
+                }
+                self.esc_warned = false;
+                return Action::Pop;
+            }
             KeyCode::Char('p') if !self.finished => {
                 self.paused = !self.paused;
                 self.requested = Some(Request::Pause);

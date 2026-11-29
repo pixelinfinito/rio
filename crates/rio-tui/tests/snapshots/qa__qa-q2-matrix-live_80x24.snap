@@ -25,4 +25,4 @@ expression: lines
   first failure: checkout × mobile·dark at step 4 · ⏎ open cell  other cells kee
                                                                                 
  ██████████████████████████░░░░░░░░░░░░░░░░░░░░░░░░ 11/20 · ~2m50s left · $0.17 
- ↑↓←→ cell   ⏎ open cell  l follow log  p pause queue  c cancel cell  ^C stop, k
+ ↑↓←→ cell   ⏎ open cell  f follow log  p pause queue  c cancel cell  ^C stop, k
