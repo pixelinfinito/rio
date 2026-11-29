@@ -307,6 +307,8 @@ export interface Reverification {
   verify: Hypothesis[];
   carried: Verified[];
   skipped: string[];
+  /** Ids in `verify` that correspond to previously open findings being re-verified. */
+  reverifiedPrior: string[];
 }
 /**
  * Diff-only rounds re-verify only hypotheses on changed code and previously open
@@ -331,7 +333,12 @@ export function planReverification(
       )
       .map((p) => [p.id, p]),
   );
-  const plan: Reverification = { verify: [], carried: [], skipped: [] };
+  const plan: Reverification = {
+    verify: [],
+    carried: [],
+    skipped: [],
+    reverifiedPrior: [],
+  };
   const carry = (p: PriorFinding, location: Location) =>
     plan.carried.push({
       hypothesis: hypothesisOf(p.finding, location),
@@ -363,7 +370,10 @@ export function planReverification(
         h.location.line_start === p.finding.location.line_start &&
         h.location.line_end === p.finding.location.line_end;
       if (moved.status === "unchanged" && same) carry(p, p.finding.location);
-      else plan.verify.push(h);
+      else {
+        plan.verify.push(h);
+        plan.reverifiedPrior.push(h.id);
+      }
     } else if (!changedPaths || changedPaths.has(h.location.path))
       plan.verify.push(h);
     else plan.skipped.push(h.id);
@@ -378,8 +388,11 @@ export function planReverification(
     );
     if (moved.status === "unchanged" || moved.status === "unknown")
       carry(p, p.finding.location);
-    else if (moved.status !== "removed")
-      plan.verify.push(hypothesisOf(p.finding, moved.location));
+    else if (moved.status !== "removed") {
+      const h = hypothesisOf(p.finding, moved.location);
+      plan.verify.push(h);
+      plan.reverifiedPrior.push(h.id);
+    }
   }
   return plan;
 }

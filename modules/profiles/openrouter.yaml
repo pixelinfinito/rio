@@ -24,7 +24,7 @@ models:
 # took 130M input tokens in all, up to 34 minutes for a review, and the longest
 # reviews are the ones in eight parts: `tokens` and `wall_time` are sized for them.
 budget:
-  fast: { tokens: 12000000, agents_max: 1, wall_time: 40m, verify_tokens: 320000 }
+  fast: { tokens: 12000000, agents_max: 1, wall_time: 40m, verify_tokens: 500000 }
   deep: { tokens: 12000000, agents_max: 2, wall_time: 40m, verify_tokens: 400000 }
 # `risk_voters` of the voters examine a hypothesis the agent classed as a risk.
 # One is enough when the verifier is another model than the agent's: on 116 such

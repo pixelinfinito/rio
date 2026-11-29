@@ -48,12 +48,16 @@ import {
   type PromptSettings,
 } from "./prompt-config";
 import {
+  LARGE_SEARCH_PATHS,
+  SEARCH_BLOB_LIMIT,
   Tools,
   dataBlock,
   promptGraph,
   filteredLines,
   guidanceBlock,
   runAllowed,
+  type RemoteSearch,
+  type ToolsOptions,
 } from "./tools";
 import { redact } from "./redaction";
 import {
@@ -188,10 +192,10 @@ export interface WorkflowParams {
 }
 /**
  * Hypotheses verified at once, each with its own voters, while tokens allow.
- * Bounded to four so concurrent snapshot tool searches stay well within the
- * 128 MiB Worker isolate limit.
+ * Bounded to eight now that large reads stream line ranges and large-tree
+ * searches offload to the warm Sandbox or require narrow scope.
  */
-const VERIFIED_TOGETHER = 4;
+const VERIFIED_TOGETHER = 8;
 /** Characters of diff an agent's first message holds, over all changed files. */
 export const CHANGE_PROMPT_CHARS = 60_000;
 /** Model turns of the security agent's conversation. */
@@ -895,6 +899,62 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           key: promptCacheKey(load.tenant, id, `verify:${hypothesis}`),
         },
       };
+    };
+    const changedDirs = [
+      ...new Set(
+        submission.changed
+          .map((c) => c.path.split("/").slice(0, -1).join("/"))
+          .filter(Boolean),
+      ),
+    ].slice(0, 8);
+    let warmSearchUsed = false;
+    const remoteSearch: RemoteSearch | undefined =
+      this.env.RUNNER_BACKEND === "sandbox" && this.env.SANDBOX
+        ? async (version, pattern, scope, scoped) => {
+            warmSearchUsed = true;
+            const resp = await this.env.SANDBOX.get(
+              this.env.SANDBOX.idFromName(`warm-${id}`),
+            ).fetch("https://sandbox/search-warm", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({
+                review_id: id,
+                snapshot_id: submission.snapshot_id,
+                version,
+                pattern,
+                scope,
+                scoped,
+              }),
+            });
+            if (!resp.ok) return null;
+            const body = (await resp.json()) as any;
+            if (body?.outcome !== "ok") return null;
+            return {
+              results: Array.isArray(body.results) ? body.results : [],
+              truncated: Boolean(body.truncated),
+              version,
+              ...(body.scope ? { scope: body.scope } : {}),
+            };
+          }
+        : undefined;
+    const toolOptions: ToolsOptions = {
+      remoteSearch,
+      changedDirs,
+      maxUnscopedPaths: LARGE_SEARCH_PATHS,
+      maxSearchFileBytes: SEARCH_BLOB_LIMIT,
+    };
+    const largeTree =
+      snapshot.index.trees.head.paths >= LARGE_SEARCH_PATHS ||
+      snapshot.index.trees.base.paths >= LARGE_SEARCH_PATHS;
+    const stopWarmSearch = async () => {
+      if (
+        (warmSearchUsed || largeTree) &&
+        this.env.RUNNER_BACKEND === "sandbox" &&
+        this.env.SANDBOX
+      )
+        await this.env.SANDBOX.get(this.env.SANDBOX.idFromName(`warm-${id}`))
+          .fetch("https://sandbox/stop", { method: "POST" })
+          .catch(() => {});
     };
     const execute = async (
       name: string,
@@ -2201,6 +2261,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
               2,
               2000,
               Array.isArray(config.tools) ? config.tools : undefined,
+              toolOptions,
             );
             const roundContext = diffOnly
               ? `\nThis is round ${lineage!.round} of a review lineage. Review ONLY the incremental change between the previously reviewed head and the new head shown below (base is the previously reviewed head); do not re-derive earlier findings, which are listed with their current states for context.\n${dataBlock(
@@ -2683,6 +2744,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
         // wait for, takes only the hypotheses raised since.
         let candidates = hypotheses.filter((h) => !taken.has(h.id));
         for (const h of candidates) taken.add(h.id);
+        const reverifiedPrior = new Set<string>();
         if (lineage?.diff_only) {
           const reverify = planReverification(
             candidates,
@@ -2694,6 +2756,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             previousHead ? new Set(incremental.map((f) => f.path)) : null,
           );
           candidates = reverify.verify;
+          for (const pid of reverify.reverifiedPrior) reverifiedPrior.add(pid);
           verified.push(...reverify.carried);
           for (const v of reverify.carried) {
             settled.set(v.hypothesis.id, 0);
@@ -2747,6 +2810,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             record,
             breaker: primaryVerifierModel ? verifierBreaker : undefined,
             partitionFor: (m) => partitions.for(m),
+            skipBlind: reverifiedPrior.has(h.id),
             cancelled: () => store.cancelled(id),
             prompt: verifierPrompt(h.id),
             tools: (voter) =>
@@ -2765,6 +2829,10 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                       );
                     }
                   : undefined,
+                2,
+                2000,
+                undefined,
+                toolOptions,
               ),
             save: async (vote: Vote) => {
               const key = `reviews/${id}/votes/${h.id}/${vote.voter}.json`;
@@ -3474,6 +3542,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           report.footer.notes = notes;
         }
         await stopRunners(this.env, id);
+        await stopWarmSearch();
         await withdrawIdle(this.env, id);
         // A pull request review cancelled (or superseded) before its
         // publication was made posted nothing, or only part of it: it does not
@@ -3604,6 +3673,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           .first();
         if (!ended) return;
         await stopRunners(this.env, id);
+        await stopWarmSearch();
         await withdrawIdle(this.env, id);
         await store.event(id, "review:partial", { report });
         await settleAnnouncement(

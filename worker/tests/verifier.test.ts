@@ -1898,4 +1898,96 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
       expect(rejectedAst.verified.evidence_level).toBe("plausible");
     }
   });
+
+  it("skips blind phase when skipBlind is set (e.g. diff_only prior finding reverification)", async () => {
+    const seenMessages: number[] = [];
+    const result = await verifyHypothesis({
+      profile: {
+        ...profile,
+        verify: { voters: 2, quorum: 2, blind_mode: "full" },
+      },
+      hypothesis: { ...hypothesis, category: "defect" },
+      intent: "",
+      guidance: [],
+      snapshot,
+      context: { snapshot, head: graphs.head, executions: {}, guidance: [] },
+      skipBlind: true,
+      gateway: {
+        async complete(req) {
+          seenMessages.push(req.messages.length);
+          const first = String(req.messages[0].content);
+          expect(first).toContain("Verify this hypothesis.");
+          return voterResponse({ evidence_level: "plausible", evidence: [] });
+        },
+      },
+      ledger: new MemoryLedger(),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 20000,
+      save: async () => {},
+    });
+    expect(seenMessages).toEqual([1, 1]);
+    expect(result.votes.every((v) => v.status === "completed")).toBe(true);
+  });
+
+  it("recovers disclosed verdict with a final wrap-up turn when disclosed phase hits turn limit", async () => {
+    let sawWrapPrompt = false;
+    const result = await verifyHypothesis({
+      profile: {
+        ...profile,
+        verify: { voters: 1, quorum: 1, blind_mode: "off" },
+      },
+      hypothesis: { ...hypothesis, category: "defect" },
+      intent: "",
+      guidance: [],
+      snapshot,
+      context: { snapshot, head: graphs.head, executions: {}, guidance: [] },
+      gateway: {
+        async complete(req) {
+          const last = String(req.messages.at(-1)?.content ?? "");
+          if (last.includes("verification turn/token budget reached")) {
+            sawWrapPrompt = true;
+            // Verify strict role alternation before wrap-up user prompt.
+            const roles = req.messages.map((m) => m.role);
+            for (let i = 1; i < roles.length; i++) {
+              expect(roles[i]).not.toBe(roles[i - 1]);
+            }
+            return voterResponse({
+              evidence_level: "static_proven",
+              evidence: [
+                {
+                  kind: "code",
+                  version: "head",
+                  path: "src/a.ts",
+                  node_ids: ["h"],
+                  demonstrates: "regression",
+                },
+              ],
+            });
+          }
+          // Exhaust all disclosed turns with read_file calls.
+          return {
+            content: JSON.stringify({
+              tools: [
+                {
+                  name: "read_file",
+                  args: { path: "src/a.ts", version: "head" },
+                },
+              ],
+            }),
+            input_tokens: 100,
+            output_tokens: 30,
+            cost_usd: 0.001,
+          };
+        },
+      },
+      ledger: new MemoryLedger(),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 500_000,
+      save: async () => {},
+    });
+    expect(sawWrapPrompt).toBe(true);
+    expect(result.votes).toHaveLength(1);
+    expect(result.votes[0].status).toBe("completed");
+    expect(result.verified.evidence_level).toBe("static_proven");
+  });
 });

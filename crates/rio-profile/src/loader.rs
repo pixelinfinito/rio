@@ -19,7 +19,7 @@ use crate::{
 /// tokens, so its allowance is a fixed amount, not a share of an agent's.
 const DEFAULT_TOKENS: u64 = 2_400_000;
 const DEFAULT_DEEP_TOKENS: u64 = 4_800_000;
-const DEFAULT_VERIFY_TOKENS: u64 = 320_000;
+const DEFAULT_VERIFY_TOKENS: u64 = 500_000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
