@@ -1,0 +1,5 @@
+version: 1
+name: default
+extends: rio/openrouter
+publish: auto
+posture: balanced
