@@ -1,8 +1,8 @@
 [
   {
     "row": 2,
-    "text": "  FILTER                │ Findings 7            sort: policy ▾ │ 8c1e4a9b Possible null dereference in parseHeader      ",
-    "reason": "8-character finding id"
+    "text": "  FILTER                │ Findings 7              sort: policy │ 8c1e4a9b Possible null dereference in parseHeader      ",
+    "reason": "8-character finding id; rio-cli-tui-ux removed non-interactive ▾ chevron from sort: policy"
   },
   {
     "row": 4,

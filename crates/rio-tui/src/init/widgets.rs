@@ -155,61 +155,6 @@ pub fn segments(c: &mut Canvas<'_>, x: u16, y: u16, right: u16, options: &[&str]
     }
 }
 
-/// A text input of `cells` cells on `bg`: the text, then the caret if shown.
-pub fn text_field(
-    c: &mut Canvas<'_>,
-    x: u16,
-    y: u16,
-    cells: u16,
-    text: &str,
-    caret: bool,
-    bg: Token,
-) {
-    let end = x + cells;
-    c.fill(y, x, end, bg);
-    let room = usize::from(cells.saturating_sub(2));
-    // Keep the end of a long value visible: that is where typing goes.
-    let shown = if width(text) > room {
-        let skip = text.chars().count().saturating_sub(room.saturating_sub(1));
-        format!("…{}", text.chars().skip(skip).collect::<String>())
-    } else {
-        text.to_owned()
-    };
-    let next = clip(c, x, y, end, &[run(format!(" {shown}"), Token::Fg, bg)]);
-    if caret {
-        clip(c, next, y, end, &[run("▏", Token::Signal, bg)]);
-    }
-}
-
-/// A masked input: one bullet per character typed, never the characters.
-pub fn masked_field(
-    c: &mut Canvas<'_>,
-    x: u16,
-    y: u16,
-    cells: u16,
-    chars: usize,
-    caret: bool,
-    bg: Token,
-) {
-    let end = x + cells;
-    c.fill(y, x, end, bg);
-    let room = usize::from(cells.saturating_sub(2));
-    let next = clip(
-        c,
-        x,
-        y,
-        end,
-        &[run(
-            format!(" {}", "•".repeat(chars.min(room))),
-            Token::Fg,
-            bg,
-        )],
-    );
-    if caret {
-        clip(c, next, y, end, &[run("▏", Token::Signal, bg)]);
-    }
-}
-
 /// A radio item's first row: the cursor bar and raised row when focused,
 /// `(•)` when chosen, the label, and an optional right-aligned tag.
 pub struct Radio<'a> {

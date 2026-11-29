@@ -112,6 +112,9 @@ fn data() -> InitData {
             .map(String::from)
             .to_vec(),
             plan: Some(plan()),
+            reviewer: String::new(),
+            verifier: String::new(),
+            custom_provider: Default::default(),
         },
         connect: ConnectData {
             url: String::new(),
@@ -119,6 +122,11 @@ fn data() -> InitData {
             env_token: false,
         },
         handoff: Handoff::default(),
+        repo_root: None,
+        repo_has_default_profile: false,
+        global_configured: false,
+        existing_endpoint: None,
+        loading_probes: false,
     }
 }
 
@@ -328,8 +336,8 @@ fn configured(theme: Theme) -> App {
         app.update(press(KeyCode::Tab));
     }
     type_text(&mut app, KEY);
-    // Past the two model fields and the credential store, back to the account.
-    for _ in 0..4 {
+    // Past Reviewer, Verifier, Credentials, Submit, back to Account.
+    for _ in 0..5 {
         app.update(press(KeyCode::Tab));
     }
     app
@@ -342,8 +350,7 @@ fn connecting(theme: Theme) -> App {
     app.update(press(KeyCode::Tab));
     app.update(press(KeyCode::Tab));
     type_text(&mut app, TOKEN);
-    app.update(press(KeyCode::Tab));
-    app.update(press(KeyCode::Tab));
+    app.update(press(KeyCode::BackTab));
     app
 }
 
@@ -431,12 +438,16 @@ fn every_screen_fits_80_by_24() {
         let name = format!("{}_80x24", slug.trim_start_matches("init-"));
         insta::assert_snapshot!(name, common::lines(&buf));
     }
-    // The form scrolls to keep the focused section in view.
+    // The form scrolls to keep the focused section (Credentials & Endpoint) in view.
     let mut app = configured(Theme::default());
-    app.update(press(KeyCode::BackTab));
+    app.update(press(KeyCode::BackTab)); // Submit
+    app.update(press(KeyCode::BackTab)); // Credentials
     let text = common::lines(&draw(&app, 80, 24));
     assert!(text.contains("CREDENTIALS") && text.contains("▌ (•) OS keychain"));
     insta::assert_snapshot!("i2-configure-credentials_80x24", text);
+    app.update(press(KeyCode::Tab)); // Submit reveals WORKERS.DEV & ENDPOINT
+    let endpoint_text = common::lines(&draw(&app, 80, 24));
+    assert!(endpoint_text.contains("ENDPOINT"), "{endpoint_text}");
 }
 
 #[test]
@@ -492,8 +503,8 @@ fn without_color_every_state_still_reads() {
             }
             "init-i5-deployed" => assert!(text.contains("✓ D1         rio ↺")),
             "init-i6-connect-existing" => {
-                assert!(text.contains("▌ (•) read from stdin"));
-                assert!(text.contains("  ( ) RIO_API_TOKEN"));
+                assert!(text.contains("▌ (•) paste token (saved privately, mode 0600)"));
+                assert!(text.contains("  ( ) RIO_API_TOKEN env var"));
             }
             _ => unreachable!(),
         }
@@ -595,6 +606,10 @@ fn models_typed_in_the_form_become_rio_init_arguments() {
         app.update(press(KeyCode::Backspace));
     }
     assert!(type_text(&mut app, "sonnet-5.5").is_empty());
+    // Tab past Verifier & Credentials to Submit, then Enter deploys.
+    for _ in 0..3 {
+        app.update(press(KeyCode::Tab));
+    }
     app.update(press(KeyCode::Enter));
     let args = handoff.args();
     let at = args.iter().position(|a| a == "--default-model").unwrap();
@@ -620,6 +635,9 @@ fn models_typed_in_the_form_become_rio_init_arguments() {
         app.update(press(KeyCode::Backspace));
     }
     type_text(&mut app, "opus");
+    for _ in 0..3 {
+        app.update(press(KeyCode::Tab));
+    }
     assert!(app.update(press(KeyCode::Enter)).is_empty());
     assert_eq!(app.top().title(), "Configure");
     assert!(common::lines(&draw(&app, 120, 40)).contains("PROVIDER/MODEL"));
@@ -635,8 +653,10 @@ fn deploy_starts_rio_init_with_the_chosen_options() {
     // Name: rio-team (typing q and p goes into the field).
     app.update(press(KeyCode::Tab));
     assert!(type_text(&mut app, "-team").is_empty());
+    // Enter in Name advances to Runner instead of launching deploy!
+    assert!(app.update(press(KeyCode::Enter)).is_empty());
+    assert_eq!(app.top().title(), "Configure");
     // Self-hosted runner, Anthropic, a key, the file store.
-    app.update(press(KeyCode::Tab));
     app.update(press(KeyCode::Right));
     app.update(press(KeyCode::Tab));
     app.update(press(KeyCode::Right));
@@ -648,6 +668,7 @@ fn deploy_starts_rio_init_with_the_chosen_options() {
     app.update(press(KeyCode::Tab));
     app.update(press(KeyCode::Tab));
     app.update(press(KeyCode::Down));
+    app.update(press(KeyCode::Tab)); // Submit
 
     let effects = app.update(press(KeyCode::Enter));
     let args: Vec<String> = [
@@ -681,6 +702,7 @@ fn deploy_starts_rio_init_with_the_chosen_options() {
 #[test]
 fn deploy_needs_a_key_and_a_valid_name() {
     let mut app = App::new(Box::new(Configure::new(data())), Theme::default());
+    app.update(press(KeyCode::BackTab)); // Submit
     assert!(app.update(press(KeyCode::Enter)).is_empty());
     assert_eq!(app.top().title(), "Configure");
     assert!(common::lines(&draw(&app, 120, 40)).contains("✕ OpenRouter key needed"));
@@ -690,6 +712,7 @@ fn deploy_needs_a_key_and_a_valid_name() {
     d.configure.env_keys = vec!["OPENROUTER_API_KEY".into()];
     let mut app = App::new(Box::new(Configure::new(d)), Theme::default());
     assert!(common::lines(&draw(&app, 120, 40)).contains("key  from OPENROUTER_API_KEY"));
+    app.update(press(KeyCode::BackTab)); // Submit
     assert!(matches!(
         app.update(press(KeyCode::Enter))[..],
         [Effect::Start(_)]
@@ -832,10 +855,12 @@ fn connect_types_a_url_with_q_and_connects() {
     let url = "https://rio-qa.quill.workers.dev";
     assert!(type_text(&mut app, url).is_empty());
     assert!(!app.done);
-    // No token yet: ⏎ asks for it.
+    // Tab to Submit without token: ⏎ asks for it and focuses Token.
+    app.update(press(KeyCode::BackTab));
     assert!(app.update(press(KeyCode::Enter)).is_empty());
     assert!(common::lines(&draw(&app, 120, 40)).contains("✕ paste the API token first"));
     assert!(type_text(&mut app, "tok-q").is_empty());
+    app.update(press(KeyCode::Tab)); // Submit
     assert_eq!(
         app.update(press(KeyCode::Enter)),
         vec![Effect::Start(
@@ -849,8 +874,11 @@ fn connect_types_a_url_with_q_and_connects() {
         Some(("stdin".into(), "tok-q".into()))
     );
 
-    // The environment source stores no token.
-    app.update(press(KeyCode::Down));
+    // The environment source stores no token (Up/Down only switches when on Source).
+    app.update(press(KeyCode::Tab)); // Url
+    app.update(press(KeyCode::Tab)); // Source
+    app.update(press(KeyCode::Down)); // Env
+    app.update(press(KeyCode::Tab)); // Submit
     assert_eq!(
         app.update(press(KeyCode::Enter)),
         vec![Effect::Start(
@@ -862,8 +890,61 @@ fn connect_types_a_url_with_q_and_connects() {
     // Plain http is refused except on loopback.
     let mut app = App::new(Box::new(ConnectExisting::new(data())), Theme::default());
     type_text(&mut app, "http://rio.example.com");
-    app.update(press(KeyCode::Down));
+    app.update(press(KeyCode::BackTab)); // Submit
     assert!(app.update(press(KeyCode::Enter)).is_empty());
+}
+
+#[test]
+fn state_aware_init_hub_pending_resume_and_failed_esc_back() {
+    // 1. Existing global gateway inside a repo opens InitHub, NOT Cloudflare Deploy!
+    let mut d = data();
+    d.global_configured = true;
+    d.existing_endpoint = Some(URL.into());
+    d.repo_root = Some("~/code/my-app".into());
+    d.repo_has_default_profile = false;
+    let mut app = App::new(rio_tui::init::entry(d.clone(), false, false), Theme::default());
+    assert_eq!(app.top().title(), "Init");
+    let screen = common::lines(&draw(&app, 120, 40));
+    assert!(screen.contains("Initialize this repository"), "{screen}");
+    assert!(screen.contains("global gateway already configured"), "{screen}");
+
+    // Selecting option 0 opens RepoInit; Enter on Reviewer opens ModelPickerOverlay.
+    app.update(press(KeyCode::Enter));
+    assert_eq!(app.top().title(), "Repo profile");
+    app.update(press(KeyCode::Enter));
+    type_text(&mut app, "sonnet");
+    app.update(press(KeyCode::Enter));
+    let after_pick = common::lines(&draw(&app, 120, 40));
+    assert!(after_pick.contains("claude-sonnet-4"), "{after_pick}");
+    // Esc pops back to InitHub!
+    app.update(press(KeyCode::Esc));
+    assert_eq!(app.top().title(), "Init");
+
+    // 2. Pending deployment puts "Resume deployment at <step>" first on ChooseMode.
+    let mut pending_data = data();
+    pending_data.pending = Some("secrets".into());
+    let app = App::new(rio_tui::init::entry(pending_data, false, false), Theme::default());
+    let pending_screen = common::lines(&draw(&app, 120, 40));
+    assert!(pending_screen.contains("Resume deployment at secrets"), "{pending_screen}");
+
+    // 3. Deploy Failed (I4) pops back to Configure on Esc!
+    let mut app = App::new(Box::new(Configure::new(data())), Theme::default());
+    app.update(press(KeyCode::Tab)); // Name
+    app.update(press(KeyCode::Tab)); // Runner
+    app.update(press(KeyCode::Tab)); // Provider
+    app.update(press(KeyCode::Tab)); // Key
+    type_text(&mut app, KEY);
+    app.update(press(KeyCode::BackTab)); // Back to Provider
+    app.update(press(KeyCode::Tab)); // Key
+    for _ in 0..4 {
+        app.update(press(KeyCode::Tab));
+    } // Submit
+    app.update(press(KeyCode::Enter));
+    assert_eq!(app.top().title(), "Deploying");
+    app.update(value("init:failed", failure()));
+    assert_eq!(app.top().title(), "Deployment stopped");
+    app.update(press(KeyCode::Esc));
+    assert_eq!(app.top().title(), "Configure");
 }
 
 #[test]

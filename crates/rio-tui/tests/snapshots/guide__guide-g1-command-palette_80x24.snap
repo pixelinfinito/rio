@@ -25,4 +25,4 @@ expression: "common::lines(&buf)"
   │   Every action prints its CLI line, so you can script it.                │  
   └──────────────────────────────────────────────────────────────────────────┘  
                                                                                 
- type filter  ↑↓ move   ⏎ run  tab insert args  esc close
+ type filter  ↑↓ move   ⏎ copy  tab insert args  esc close

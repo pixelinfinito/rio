@@ -1,0 +1,7 @@
+[
+  {
+    "row": 6,
+    "text": " 1–4      tabs in rio qa                    │                              │ │ │ └─g─▶ Impact graph                     ",
+    "reason": "rio-cli-tui-ux: rio qa has 4 tabs (Journeys, Matrix, Cell, UX), not 6"
+  }
+]

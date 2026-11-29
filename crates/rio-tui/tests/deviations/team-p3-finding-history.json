@@ -73,5 +73,10 @@
     "row": 23,
     "text": "                      │                                                         │ rio feedback 77ab0c3e --dismiss       ",
     "reason": "8-character finding id"
+  },
+  {
+    "row": 39,
+    "text": " ↑↓ move  f status  r rule  ⏎ timeline  d dismiss…   S proposals  y copy json  esc back                                 ",
+    "reason": "rio-cli-tui-ux: j moves down in vim navigation; copy JSON is bound to y/J"
   }
 ]

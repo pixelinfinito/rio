@@ -5,6 +5,11 @@
     "reason": "the spec offers md, json and sarif; the design shows a \"Both\" option that is not a format"
   },
   {
+    "row": 18,
+    "text": "                      ║  tab next field · existing file asks before overwrite                    ║                      ",
+    "reason": "rio-cli-tui-ux: ExportScreen Tab switches fields truthfully instead of claiming path completion"
+  },
+  {
     "row": 29,
     "text": "                      ║   - `3a90c2d1` TS2322 string → number — src/a.ts:12                      ║                      ",
     "reason": "8-character finding id; spec order: severity, evidence, then path and line (the design lists header.ts before src/a.ts)"

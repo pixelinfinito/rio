@@ -8,9 +8,10 @@ use rio_core::{CheckOutcome, Severity, State, Version};
 use super::{FindingsData, chip, dialog, findings::report_status, hints, id8, put_in};
 use crate::{
     app::{Action, Effect, Msg, Outcome, Screen, Session},
-    canvas::{Canvas, bold, pad, run, width},
+    canvas::{Canvas, bold, pad, run},
     chrome::{Board, Key, key, keybar},
     theme::Token,
+    widgets::{InputOutcome, TextInput},
 };
 
 /// The export popup's defaults.
@@ -73,6 +74,7 @@ enum Field {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Progress {
     Editing,
+    ConfirmOverwrite(String),
     Saving,
     Failed(String),
 }
@@ -80,7 +82,7 @@ enum Progress {
 pub(crate) struct ExportScreen {
     data: Rc<FindingsData>,
     format: usize,
-    path: String,
+    path: TextInput,
     options: [bool; 3],
     field: Field,
     progress: Progress,
@@ -91,9 +93,10 @@ pub(crate) struct ExportScreen {
 impl ExportScreen {
     pub(crate) fn new(data: Rc<FindingsData>) -> Self {
         let e = &data.export;
+        let path = TextInput::new(e.path.clone());
         Self {
             format: 0,
-            path: e.path.clone(),
+            path,
             options: [e.copy, e.include_pre_existing, e.open_editor],
             field: Field::Format,
             progress: Progress::Editing,
@@ -104,21 +107,26 @@ impl ExportScreen {
 
     fn set_format(&mut self, format: usize) {
         let format = format.min(FORMATS.len() - 1);
+        let cur = self.path.value().to_owned();
         for (ext, _, _) in FORMATS {
-            if let Some(stem) = self.path.strip_suffix(&format!(".{ext}")) {
-                self.path = format!("{stem}.{}", FORMATS[format].0);
+            if let Some(stem) = cur.strip_suffix(&format!(".{ext}")) {
+                self.path.set_value(format!("{stem}.{}", FORMATS[format].0));
                 break;
             }
         }
         self.format = format;
     }
 
-    fn save(&mut self) -> Action {
-        if self.progress == Progress::Saving || self.path.trim().is_empty() {
+    fn save(&mut self, confirmed_overwrite: bool) -> Action {
+        let trimmed = self.path.value().trim().to_owned();
+        if self.progress == Progress::Saving || trimmed.is_empty() {
+            return Action::None;
+        }
+        if !confirmed_overwrite && std::path::Path::new(&trimmed).exists() {
+            self.progress = Progress::ConfirmOverwrite(trimmed);
             return Action::None;
         }
         self.progress = Progress::Saving;
-        let path = self.path.trim().to_owned();
         let mut actions = Vec::new();
         if self.options[1] {
             actions.push(Action::Effect(Effect::Step(
@@ -127,9 +135,9 @@ impl ExportScreen {
         }
         actions.push(Action::Effect(Effect::Export {
             format: FORMATS[self.format].0.into(),
-            path: path.clone(),
+            path: trimmed.clone(),
         }));
-        self.saving = path;
+        self.saving = trimmed;
         Action::Many(actions)
     }
 
@@ -317,7 +325,7 @@ impl Screen for ExportScreen {
         KEYS
     }
     fn wants_text(&self) -> bool {
-        self.field == Field::Destination
+        self.field == Field::Destination && self.path.editing
     }
 
     fn draw(&self, c: &mut Canvas<'_>, _session: &Session) {
@@ -362,7 +370,7 @@ impl Screen for ExportScreen {
         lines.push((
             12,
             vec![run(
-                "tab completes paths · existing file asks before overwrite",
+                "tab next field · existing file asks before overwrite",
                 Token::Faint,
                 Token::Panel,
             )],
@@ -427,24 +435,14 @@ impl Screen for ExportScreen {
         if fits(11) {
             let y = y0 + 11;
             let field_right = x1 - 2;
-            c.fill(y, cx, field_right, Token::Raise);
-            let room = usize::from(field_right - cx).saturating_sub(2);
-            let text = format!(" {}", self.path);
-            let shown: String = if width(&text) > room {
-                text.chars().skip(width(&text) - room).collect()
-            } else {
-                text
-            };
-            let end = put_in(
+            self.path.draw(
                 c,
                 cx,
                 y,
-                field_right,
-                &[run(shown, Token::Fg, Token::Raise)],
+                usize::from(field_right.saturating_sub(cx)),
+                self.field == Field::Destination,
+                "./rio-review.md",
             );
-            if self.field == Field::Destination {
-                c.put(end, y, &run("▏", Token::Signal, Token::Raise));
-            }
         }
         for (i, label) in OPTIONS.iter().enumerate() {
             let dy = 15 + i as u16;
@@ -516,6 +514,26 @@ impl Screen for ExportScreen {
                         &[("esc", "cancel"), ("p", "full preview")],
                     );
                 }
+                Progress::ConfirmOverwrite(existing) => {
+                    let name = std::path::Path::new(existing)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(existing.as_str());
+                    let shown = crate::canvas::fit(name, 26);
+                    put_in(
+                        c,
+                        cx,
+                        y,
+                        right,
+                        &[
+                            bold(format!("⚠ {shown} exists — overwrite? "), Token::Warn, Token::Panel),
+                            bold("y", Token::Signal, Token::Panel),
+                            run(" overwrite  ", Token::Dim, Token::Panel),
+                            bold("n/esc", Token::Fg, Token::Panel),
+                            run(" cancel", Token::Dim, Token::Panel),
+                        ],
+                    );
+                }
                 Progress::Saving => {
                     put_in(
                         c,
@@ -540,36 +558,66 @@ impl Screen for ExportScreen {
     }
 
     fn on_key(&mut self, key: KeyEvent, _session: &mut Session) -> Action {
+        if let Progress::ConfirmOverwrite(_) = &self.progress {
+            return match key.code {
+                KeyCode::Char('y') | KeyCode::Char('Y') => self.save(true),
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                    self.progress = Progress::Editing;
+                    Action::Many(vec![])
+                }
+                _ => Action::Many(vec![]),
+            };
+        }
         let editing = self.field == Field::Destination;
         match key.code {
-            KeyCode::Esc => return Action::Pop,
-            KeyCode::Enter => return self.save(),
+            KeyCode::Esc => {
+                if editing && self.path.editing {
+                    self.path.editing = false;
+                    return Action::Many(vec![]);
+                }
+                return Action::Pop;
+            }
+            KeyCode::Enter => return self.save(false),
             KeyCode::Tab => {
+                self.path.editing = false;
                 self.field = match self.field {
-                    Field::Format => Field::Destination,
+                    Field::Format => {
+                        self.path.editing = true;
+                        Field::Destination
+                    }
                     Field::Destination => Field::Option(0),
                     Field::Option(_) => Field::Format,
                 }
             }
             KeyCode::BackTab => {
+                self.path.editing = false;
                 self.field = match self.field {
                     Field::Format => Field::Option(0),
                     Field::Destination => Field::Format,
-                    Field::Option(_) => Field::Destination,
+                    Field::Option(_) => {
+                        self.path.editing = true;
+                        Field::Destination
+                    }
                 }
             }
-            KeyCode::Up => match self.field {
+            _ if editing && self.path.editing => {
+                match self.path.on_key(key) {
+                    InputOutcome::Handled | InputOutcome::Blurred => return Action::None,
+                    InputOutcome::Submitted => return self.save(false),
+                    InputOutcome::Ignored => {}
+                }
+            }
+            KeyCode::Char('i') if editing => {
+                self.path.editing = true;
+            }
+            KeyCode::Up | KeyCode::Char('k') => match self.field {
                 Field::Option(i) => self.field = Field::Option(i.saturating_sub(1)),
                 _ => self.set_format(self.format.saturating_sub(1)),
             },
-            KeyCode::Down => match self.field {
+            KeyCode::Down | KeyCode::Char('j') => match self.field {
                 Field::Option(i) => self.field = Field::Option((i + 1).min(OPTIONS.len() - 1)),
                 _ => self.set_format(self.format + 1),
             },
-            KeyCode::Backspace if editing => {
-                self.path.pop();
-            }
-            KeyCode::Char(ch) if editing => self.path.push(ch),
             KeyCode::Char(' ') => {
                 if let Field::Option(i) = self.field {
                     self.options[i] = !self.options[i];

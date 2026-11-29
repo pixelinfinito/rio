@@ -25,4 +25,4 @@ expression: "common::lines(&buf)"
   16 – workers.dev      skipped                 │    cf auth scopes             
   14 resources kept · retry or rio deploy reus… │                               
                                                 │                               
- r retry  s self-hosted  o dashboard  l log  q quit · resume later
+ r retry  s self-hosted  o dashboard  l log  esc edit choices  q quit · resume l

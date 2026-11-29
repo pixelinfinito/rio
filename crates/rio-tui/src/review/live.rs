@@ -555,6 +555,8 @@ pub struct LiveData {
     pub note: String,
     /// The model at the start (normally every step queued).
     pub state: LiveState,
+    /// Arguments to replay on `r` retry if the review fails.
+    pub retry_args: Vec<String>,
     /// Builds the findings screen's data from the report the review ends with.
     pub on_report: FindingsBuilder,
 }
@@ -569,6 +571,7 @@ impl LiveData {
             title,
             note: String::new(),
             state,
+            retry_args: Vec::new(),
             on_report: Box::new(move |report| FindingsData::new(report.clone(), &header)),
         }
     }
@@ -584,6 +587,8 @@ enum Pane {
     Full,
     /// The findings that arrived.
     Findings,
+    /// Expanded wrapped error details after a review fails.
+    Error,
 }
 
 const KEYS: &[Key] = &[
@@ -593,6 +598,14 @@ const KEYS: &[Key] = &[
     key("l", "full log"),
     key("f", "findings"),
     key("?", "help"),
+];
+
+const FAILED_KEYS: &[Key] = &[
+    key("r", "retry"),
+    key("e", "full error"),
+    key("l", "full log"),
+    key("esc", "back"),
+    key("q", "quit"),
 ];
 
 pub(crate) struct LiveScreen {
@@ -815,7 +828,11 @@ impl Screen for LiveScreen {
         Board::V2
     }
     fn keys(&self) -> &'static [Key] {
-        KEYS
+        if self.failed.is_some() {
+            FAILED_KEYS
+        } else {
+            KEYS
+        }
     }
 
     fn draw(&self, c: &mut Canvas<'_>, session: &Session) {
@@ -932,21 +949,31 @@ impl Screen for LiveScreen {
         if let Some(error) = &self.failed
             && y + 2 < bottom
         {
-            put_in(
-                c,
-                2,
-                y + 2,
-                lr,
-                &[run(format!("✕ {error}"), Token::Fail, Token::Bg)],
-            );
-            if y + 3 < bottom {
+            let max_w = usize::from(lr.saturating_sub(4)).max(20);
+            let wrapped = super::wrap(&format!("✕ {error}"), max_w);
+            let lines_to_show = if self.pane == Pane::Error {
+                wrapped.len().min(usize::from(bottom.saturating_sub(y + 3)))
+            } else {
+                wrapped.len().min(2)
+            };
+            for (i, line) in wrapped.iter().take(lines_to_show).enumerate() {
                 put_in(
                     c,
                     2,
-                    y + 3,
+                    y + 2 + i as u16,
+                    lr,
+                    &[run(line.clone(), Token::Fail, Token::Bg)],
+                );
+            }
+            let hint_y = y + 2 + lines_to_show as u16;
+            if hint_y < bottom {
+                put_in(
+                    c,
+                    2,
+                    hint_y,
                     lr,
                     &[run(
-                        "q quit · rio review --no-tui shows the same error",
+                        "esc back to start · r retry · e expand error · q quit",
                         Token::Faint,
                         Token::Bg,
                     )],
@@ -982,7 +1009,7 @@ impl Screen for LiveScreen {
             Pane::Full => "FULL LOG · ALL SOURCES".to_owned(),
             Pane::Step(source) => format!("LOG · {}", source.to_uppercase()),
             Pane::Findings => "FINDINGS".into(),
-            Pane::Tail => "STDERR · TAIL".into(),
+            Pane::Tail | Pane::Error => "STDERR · TAIL".into(),
         };
         if self.pane == Pane::Full {
             title(c, 2, &log_title);
@@ -1194,10 +1221,10 @@ impl Screen for LiveScreen {
                 ),
             ],
         );
-        keybar(c, KEYS);
+        keybar(c, self.keys());
     }
 
-    fn on_key(&mut self, key: KeyEvent, _session: &mut Session) -> Action {
+    fn on_key(&mut self, key: KeyEvent, session: &mut Session) -> Action {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => self.move_cursor(-1),
             KeyCode::Down | KeyCode::Char('j') => self.move_cursor(1),
@@ -1225,7 +1252,32 @@ impl Screen for LiveScreen {
                     Pane::Findings
                 }
             }
-            KeyCode::Esc if self.pane != Pane::Tail => self.pane = Pane::Tail,
+            KeyCode::Char('e') if self.failed.is_some() => {
+                self.pane = if self.pane == Pane::Error {
+                    Pane::Tail
+                } else {
+                    Pane::Error
+                };
+            }
+            KeyCode::Char('r') if self.failed.is_some() && !self.data.retry_args.is_empty() => {
+                self.failed = None;
+                self.pane = Pane::Tail;
+                return Action::Effect(crate::app::Effect::Start(self.data.retry_args.clone()));
+            }
+            KeyCode::Esc => {
+                if self.pane != Pane::Tail {
+                    self.pane = Pane::Tail;
+                    return Action::Many(vec![]);
+                }
+                if self.failed.is_some() || session.interrupted {
+                    return Action::Pop;
+                }
+                session.notice = Some(crate::app::Outcome::Ok(
+                    "review is running — press ctrl-c to cancel and keep partial report".into(),
+                ));
+                session.notice_tick = session.ticks;
+                return Action::Many(vec![]);
+            }
             _ => {}
         }
         Action::None

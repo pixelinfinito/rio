@@ -30,6 +30,7 @@ const FAILED_KEYS: &[Key] = &[
     key("s", "self-hosted"),
     key("o", "dashboard"),
     key("l", "log"),
+    key("esc", "edit choices"),
     key("q", "quit · resume later"),
 ];
 
@@ -867,8 +868,8 @@ impl Screen for Failed {
             }
             // Resume later: the host keeps `deployment.pending`.
             KeyCode::Char('q') => Action::Effect(Effect::Quit),
-            // Nothing to go back to: the deployment stopped here.
-            KeyCode::Esc => Action::Many(vec![]),
+            // Go back to Configure with previous choices intact.
+            KeyCode::Esc => Action::Pop,
             _ => Action::None,
         }
     }

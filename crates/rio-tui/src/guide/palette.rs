@@ -210,6 +210,14 @@ const KEYS: &[Key] = &[
     key("esc", "close"),
 ];
 
+const COPY_KEYS: &[Key] = &[
+    key("type", "filter"),
+    key("↑↓", "move"),
+    focus("⏎", "copy"),
+    key("tab", "insert args"),
+    key("esc", "close"),
+];
+
 /// Something `⏎` can run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Item {
@@ -336,7 +344,14 @@ impl Palette {
         let y0 = ((i32::from(rows) - 30) / 2).clamp(2, 5) as u16;
         let bottom = (y0 + 24).min(rows.saturating_sub(3));
         if w < 40 || bottom < y0 + 6 {
-            keybar(c, KEYS);
+            let active_keys = if self.editing
+            || matches!(self.listing().0.get(self.selected), Some(Item::Command(_)))
+        {
+            COPY_KEYS
+        } else {
+            KEYS
+        };
+        keybar(c, active_keys);
             return;
         }
         let inner = usize::from(w - 4);
@@ -492,7 +507,14 @@ impl Palette {
                 Token::Raise,
             ),
         );
-        keybar(c, KEYS);
+        let active_keys = if self.editing
+            || matches!(self.listing().0.get(self.selected), Some(Item::Command(_)))
+        {
+            COPY_KEYS
+        } else {
+            KEYS
+        };
+        keybar(c, active_keys);
     }
 
     fn run_selected(&mut self) -> Action {

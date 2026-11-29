@@ -8,7 +8,7 @@ expression: "common::lines(&buf)"
  ?        this help               │                                             
  :        command palette         │ review ─⏎─▶ Live ─auto─▶ Findings           
  tab      next pane               │ Findings ─x─▶ Summary ─q─▶ exit             
- 1–6      tabs in rio qa          │          ─g─▶ Impact graph                  
+ 1–4      tabs in rio qa          │          ─g─▶ Impact graph                  
  esc      back one view           │          ─d─▶ Lineage & feedback            
  q        quit · offers to save   │          ─F─▶ History ─S─▶ Proposals        
  ^C       stop, keep partial      │          ─⏎─▶ Finding ─c─▶ Council          

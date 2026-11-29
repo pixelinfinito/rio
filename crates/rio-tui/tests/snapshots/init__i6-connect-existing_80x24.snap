@@ -9,20 +9,20 @@ expression: "common::lines(&buf)"
                                                                                 
 ────────────────────────────────────────────────────────────────────────────────
   ENDPOINT                                                                      
-   https://rio.pixel-labs.workers.dev▏                                          
+   https://rio.pixel-labs.workers.dev                                           
   ✓ HTTPS (plain http only for loopback development)                            
   ✓ redirects disabled · the bearer token never leaves this origin              
                                                                                 
   API TOKEN                                                                     
-▌ (•) read from stdin                                                           
-▌     your-secret-manager read rio-api-token | rio init … --token-stdin         
-  ( ) RIO_API_TOKEN                                                             
-      environment variable · takes precedence over the stored token             
-      token   •••••••••••••••••••••••••••••••          ✓ received on stdin      
+▌ (•) paste token (saved privately, mode 0600)                                  
+▌     stored in your Rio config dir · CLI equivalent: rio init --endpoint URL…  
+  ( ) RIO_API_TOKEN env var                                                     
+      read from environment at review time · takes precedence over any stored…  
+      token   •••••••••••••••••••••••••••••••          ✓ token entered          
                                                                                 
   WRITES                                                                        
-  + ~/.config/rio/config.toml       endpoint.url · other machine settings pre…  
-  + ~/.config/rio/ (private dir)    API token · mode 0600                       
+  + ~/.config/rio/config.toml       endpoint.url · existing deployment settin…  
+  + ~/.config/rio/credentials       API token · mode 0600                       
    ⏎ connect    esc back to modes                                               
                                                                                 
- tab field  ↑↓ token source  ⏎ connect  esc back
+ tab field  ↑↓ token source  ⏎ next/connect  esc back

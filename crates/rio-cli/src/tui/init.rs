@@ -9,6 +9,7 @@ use std::{
 };
 
 use clap::Parser;
+use rio_git::Repo;
 use rio_tui::{
     Effect, Msg, Outcome,
     init::{
@@ -39,11 +40,14 @@ pub enum Ended {
     ConnectFailed(String),
     /// Local only: nothing written.
     Local,
+    /// A repository or personal profile was written.
+    ProfileWritten(String),
 }
 
-/// I1's data: the preflight, what the user config holds, the deploy form's
-/// defaults (saved choices, `cf` accounts) and the connect form.
-pub async fn init_data() -> InitData {
+/// Fast, non-blocking initial data for `rio init` (<5ms: local filesystem + git only).
+/// External probes (`docker`, `cf`, Cloudflare `/accounts`) run asynchronously via
+/// [`spawn_preflight_probes`] once the alternate screen is already open.
+pub fn init_data_fast(skip_probes: bool) -> InitData {
     let directory = crate::config::config_directory().unwrap_or_default();
     let saved = deployment::choices(&DeployArgs::default(), &directory).unwrap_or_default();
     let config = std::fs::read_to_string(directory.join("config.toml"))
@@ -60,79 +64,41 @@ pub async fn init_data() -> InitData {
         .map(|p| p.key_name().to_owned())
         .filter(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
         .collect();
-    let docker = tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        tokio::process::Command::new("docker")
-            .args(["info", "--format", "{{.ServerVersion}}"])
-            .stdin(std::process::Stdio::null())
-            .output(),
-    )
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .is_some_and(|out| out.status.success());
     let token = std::env::var_os("CLOUDFLARE_API_TOKEN").is_some();
     let cf = on_path("cf");
-    let mut preflight = vec![if token {
-        check(CheckState::Ok, "CLOUDFLARE_API_TOKEN set", None)
-    } else if cf {
-        check(CheckState::Ok, "cf CLI found", None)
-    } else {
-        check(
-            CheckState::Missing,
-            "cf CLI not found",
-            Some("install cf and run cf auth login, or set CLOUDFLARE_API_TOKEN"),
-        )
-    }];
-    preflight.push(if docker {
-        check(CheckState::Ok, "docker daemon running", None)
-    } else {
-        check(
-            CheckState::Missing,
-            "docker not running",
-            Some("the Sandbox runner copies its image with Docker"),
-        )
-    });
-    preflight.push(match env_keys.first() {
-        Some(key) => check(CheckState::Ok, &format!("{key} set"), None),
-        None => check(
-            CheckState::Missing,
-            "no model key in the environment",
-            Some("key will be asked, echo off"),
-        ),
-    });
-    // Accounts the cf login reaches, read without logging in again.
-    let mut accounts: Vec<Account> = if token || cf {
-        tokio::time::timeout(
-            std::time::Duration::from_secs(15),
-            deployment::accounts(&saved.cf_profile),
-        )
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(id, name)| Account { name, id })
-        .collect()
-    } else {
+    let preflight = if skip_probes {
         Vec::new()
-    };
-    if let Some(id) = &saved.account_id
-        && !accounts.iter().any(|a| &a.id == id)
-    {
-        accounts.insert(
-            0,
-            Account {
-                name: "saved account".into(),
-                id: id.clone(),
+    } else {
+        vec![
+            if token {
+                check(CheckState::Ok, "CLOUDFLARE_API_TOKEN set", None)
+            } else if cf {
+                check(CheckState::Ok, "cf CLI found", None)
+            } else {
+                check(
+                    CheckState::Missing,
+                    "cf CLI not found",
+                    Some("install cf and run cf auth login, or set CLOUDFLARE_API_TOKEN"),
+                )
             },
-        );
+            check(CheckState::Missing, "checking docker daemon…", None),
+            match env_keys.first() {
+                Some(key) => check(CheckState::Ok, &format!("{key} set"), None),
+                None => check(
+                    CheckState::Missing,
+                    "no model key in the environment",
+                    Some("key will be asked, echo off"),
+                ),
+            },
+        ]
+    };
+    let mut accounts = Vec::new();
+    if let Some(id) = &saved.account_id {
+        accounts.push(Account {
+            name: "saved account".into(),
+            id: id.clone(),
+        });
     }
-    let account = saved
-        .account_id
-        .as_ref()
-        .and_then(|id| accounts.iter().position(|a| &a.id == id))
-        .unwrap_or(0);
     let provider = match env_keys.first().map(String::as_str) {
         Some("OPENAI_API_KEY") => Provider::OpenAi,
         Some("ANTHROPIC_API_KEY") => Provider::Anthropic,
@@ -144,6 +110,32 @@ pub async fn init_data() -> InitData {
         (None, true) => format!("deployment {} · not finished", saved.name),
         (None, false) => "no deployment yet".into(),
     };
+    let (reviewer, verifier) = crate::personal_default_models(&directory);
+    let cwd = std::env::current_dir().ok();
+    let discovered_repo = cwd
+        .as_deref()
+        .and_then(|d| rio_git::GixRepo::discover(d).ok())
+        .map(|r| r.root().to_owned());
+    let repo_has_default_profile = discovered_repo
+        .as_deref()
+        .is_some_and(|r| r.join(".rio/profiles/default.yaml").exists());
+    let repo_root = discovered_repo.as_deref().map(shown_path);
+    let global_configured = endpoint.is_some() || has_deployment;
+    let custom_provider = saved
+        .custom_providers
+        .first()
+        .map(|cp| rio_tui::init::CustomProviderForm {
+            slug: cp.slug.clone(),
+            protocol: match cp.protocol {
+                crate::providers::Protocol::Anthropic => rio_tui::init::CustomProtocol::Anthropic,
+                crate::providers::Protocol::Openai => rio_tui::init::CustomProtocol::OpenAi,
+            },
+            base_url: cp.base_url.clone(),
+            prompt_cache_breakpoints: cp.prompt_cache
+                == Some(crate::providers::PromptCache::Breakpoints),
+        })
+        .unwrap_or_default();
+
     InitData {
         version: env!("CARGO_PKG_VERSION").into(),
         config_dir: shown_path(&directory),
@@ -152,7 +144,7 @@ pub async fn init_data() -> InitData {
         pending: deployment::pending(),
         configure: ConfigureData {
             accounts,
-            account,
+            account: 0,
             name: saved.name.clone(),
             runner: match saved.runner {
                 deployment::Runner::Sandbox => Runner::Sandbox,
@@ -170,14 +162,237 @@ pub async fn init_data() -> InitData {
             subdomain: saved.workers_subdomain.clone(),
             scopes: Vec::new(),
             plan: None,
+            reviewer,
+            verifier,
+            custom_provider,
         },
         connect: ConnectData {
-            url: String::new(),
+            url: endpoint.clone().unwrap_or_default(),
             source: TokenSource::Stdin,
             env_token: std::env::var_os("RIO_API_TOKEN").is_some(),
         },
         handoff: Handoff::default(),
+        repo_root,
+        repo_has_default_profile,
+        global_configured,
+        existing_endpoint: endpoint,
+        loading_probes: !skip_probes,
     }
+}
+
+/// Spawn background `docker`, `cf`, Cloudflare `/accounts`, and model catalog probes
+/// after the TUI has already drawn its first frame.
+pub fn spawn_preflight_probes(runtime: &tokio::runtime::Handle, reply: Sender<Msg>) {
+    let reply_catalog = reply.clone();
+    runtime.spawn(async move {
+        let directory = crate::config::config_directory().unwrap_or_default();
+        let saved = deployment::choices(&DeployArgs::default(), &directory).unwrap_or_default();
+        let env_keys: Vec<String> = [Provider::OpenRouter, Provider::OpenAi, Provider::Anthropic]
+            .iter()
+            .map(|p| p.key_name().to_owned())
+            .filter(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()))
+            .collect();
+        let docker = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            tokio::process::Command::new("docker")
+                .args(["info", "--format", "{{.ServerVersion}}"])
+                .stdin(std::process::Stdio::null())
+                .output(),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .is_some_and(|out| out.status.success());
+        let token = std::env::var_os("CLOUDFLARE_API_TOKEN").is_some();
+        let cf = on_path("cf");
+        let preflight = vec![
+            if token {
+                json!({"state": "ok", "text": "CLOUDFLARE_API_TOKEN set"})
+            } else if cf {
+                json!({"state": "ok", "text": "cf CLI found"})
+            } else {
+                json!({"state": "missing", "text": "cf CLI not found", "hint": "install cf and run cf auth login, or set CLOUDFLARE_API_TOKEN"})
+            },
+            if docker {
+                json!({"state": "ok", "text": "docker daemon running"})
+            } else {
+                json!({"state": "missing", "text": "docker not running", "hint": "the Sandbox runner copies its image with Docker"})
+            },
+            match env_keys.first() {
+                Some(key) => json!({"state": "ok", "text": format!("{key} set")}),
+                None => json!({"state": "missing", "text": "no model key in the environment", "hint": "key will be asked, echo off"}),
+            },
+        ];
+        let mut accounts: Vec<Value> = if token || cf {
+            tokio::time::timeout(
+                std::time::Duration::from_secs(15),
+                deployment::accounts(&saved.cf_profile),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, name)| json!({"id": id, "name": name}))
+            .collect()
+        } else {
+            Vec::new()
+        };
+        if let Some(id) = &saved.account_id
+            && !accounts.iter().any(|a| a.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        {
+            accounts.insert(0, json!({"id": id, "name": "saved account"}));
+        }
+        let _ = reply.send(Msg::Done(Outcome::Value(
+            "init:preflight".into(),
+            json!({"preflight": preflight, "accounts": accounts}),
+        )));
+    });
+    // Warm up the searchable model catalog in parallel without blocking startup.
+    spawn_catalog_fetch(runtime, reply_catalog, "all".into());
+}
+
+pub(crate) fn spawn_catalog_fetch(
+    runtime: &tokio::runtime::Handle,
+    reply: Sender<Msg>,
+    provider_key: String,
+) {
+    runtime.spawn(async move {
+        let directory = crate::config::config_directory().unwrap_or_default();
+        let svc = crate::models::ModelCatalogService::new(&directory);
+        let (models, note) = if provider_key == "all" {
+            let res = svc
+                .load(&crate::models::CatalogProvider::OpenRouter, None, false)
+                .await;
+            let mut list = res.models;
+            list.extend(crate::models::curated_models(
+                &crate::models::CatalogProvider::OpenAi,
+            ));
+            list.extend(crate::models::curated_models(
+                &crate::models::CatalogProvider::Anthropic,
+            ));
+            (list, res.note)
+        } else {
+            let prov = crate::models::CatalogProvider::from_name(&provider_key);
+            let key = match prov {
+                crate::models::CatalogProvider::OpenAi => std::env::var("OPENAI_API_KEY").ok(),
+                crate::models::CatalogProvider::Anthropic => {
+                    std::env::var("ANTHROPIC_API_KEY").ok()
+                }
+                _ => None,
+            };
+            let res = svc.load(&prov, key.as_deref(), false).await;
+            let note = res.note.or_else(|| match res.source {
+                crate::models::CatalogSource::Live => Some("live catalog".into()),
+                crate::models::CatalogSource::Cached => Some("cached catalog".into()),
+                crate::models::CatalogSource::CuratedFallback => {
+                    Some("curated fallback (offline)".into())
+                }
+            });
+            (res.models, note)
+        };
+        let _ = reply.send(Msg::Done(Outcome::Value(
+            "models:catalog".into(),
+            json!({"models": models, "note": note}),
+        )));
+    });
+}
+
+/// Shared profile writer used by `init:write-profile:<json>` and `review:write-profile:<json>`.
+pub(crate) fn write_profile_from_json(
+    payload_json: &str,
+) -> Result<(String, String, String), String> {
+    let payload: Value =
+        serde_json::from_str(payload_json).map_err(|e| format!("invalid profile payload: {e}"))?;
+    let global = payload
+        .get("global")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let default_model = payload
+        .get("default_model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let verifier_model = payload
+        .get("verifier_model")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned();
+    let posture = payload
+        .get("posture")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let write_review_md = payload
+        .get("write_review_md")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let repo_root = rio_git::GixRepo::discover(&cwd)
+        .ok()
+        .map(|r| r.root().to_owned());
+    let config_dir = crate::config::config_directory().map_err(|e| e.to_string())?;
+    let target = if global {
+        config_dir.join("profiles/default.yaml")
+    } else {
+        let root = repo_root
+            .as_deref()
+            .ok_or_else(|| "not inside a Git repository".to_owned())?;
+        root.join(".rio/profiles/default.yaml")
+    };
+
+    let yaml = if target.exists() {
+        let existing = std::fs::read_to_string(&target).map_err(|e| e.to_string())?;
+        // If existing YAML is invalid (user recreating broken default.yaml), scaffold fresh.
+        match rio_profile::update_profile_models(
+            &existing,
+            Some(&default_model),
+            Some(&verifier_model),
+        ) {
+            Ok(updated) => updated,
+            Err(_) => rio_profile::render_default_profile(&rio_profile::ProfileScaffoldOptions {
+                name: if global { "rio-default" } else { "default" },
+                extends: "rio/base",
+                default_model: &default_model,
+                verifier_model: &verifier_model,
+                posture,
+            })?,
+        }
+    } else {
+        rio_profile::render_default_profile(&rio_profile::ProfileScaffoldOptions {
+            name: if global { "rio-default" } else { "default" },
+            extends: "rio/base",
+            default_model: &default_model,
+            verifier_model: &verifier_model,
+            posture,
+        })?
+    };
+
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    rio_engine::atomic_write(&target, yaml.as_bytes()).map_err(|e| e.to_string())?;
+
+    // Validate written file against ProfileLoader.
+    let config = crate::config::MachineConfig::load(repo_root.as_deref().unwrap_or(&cwd))
+        .map_err(|e| e.to_string())?;
+    crate::loader(repo_root.clone(), &config, cwd)
+        .load(Some(&target.display().to_string()))
+        .map_err(|e| e.to_string())?;
+
+    if !global && write_review_md
+        && let Some(root) = repo_root.as_deref()
+    {
+        let review_md = root.join("REVIEW.md");
+        if !review_md.exists() {
+            let starter = "# Review Guidance\n\nAdd repository-specific invariants, architecture rules, and review expectations here.\nRio includes this file automatically during hosted reviews.\n";
+            let _ = rio_engine::atomic_write(&review_md, starter.as_bytes());
+        }
+    }
+
+    Ok((shown_path(&target), default_model, verifier_model))
 }
 
 fn check(state: CheckState, text: &str, hint: Option<&str>) -> Check {
@@ -236,6 +451,8 @@ pub struct InitHost {
     done: bool,
     /// `init:first-review` was chosen.
     pub first_review: bool,
+    /// `init:repo-setup` was chosen after deploying/connecting.
+    pub repo_setup: bool,
     /// The second Ctrl-C ended the session (exit 130).
     pub killed: bool,
 }
@@ -253,6 +470,7 @@ impl InitHost {
             ended: Arc::default(),
             done: false,
             first_review: false,
+            repo_setup: false,
             killed: false,
         }
     }
@@ -529,18 +747,43 @@ impl rio_tui::terminal::Host for InitHost {
                 "init:save-choices" => self.save_choices(),
                 "init:retry" => self.resume(false),
                 "init:self-hosted" => self.resume(true),
-                // The review flow has its own host: init closes and the summary
-                // tells the user to run `rio review`.
                 "init:first-review" => {
                     self.first_review = true;
+                    self.done = true;
+                }
+                "init:repo-setup" => {
+                    self.repo_setup = true;
                     self.done = true;
                 }
                 "init:local" => {
                     *self.ended.lock().unwrap_or_else(|e| e.into_inner()) = Ended::Local;
                     self.done = true;
                 }
+                other if other.starts_with("init:write-profile:") => {
+                    let payload = other.trim_start_matches("init:write-profile:");
+                    match write_profile_from_json(payload) {
+                        Ok((path, default_model, verifier_model)) => {
+                            *self.ended.lock().unwrap_or_else(|e| e.into_inner()) =
+                                Ended::ProfileWritten(path.clone());
+                            self.send(Outcome::Value(
+                                "init:profile-written".into(),
+                                json!({
+                                    "path": path,
+                                    "default_model": default_model,
+                                    "verifier_model": verifier_model,
+                                }),
+                            ));
+                            self.send(Outcome::Ok(format!("saved {path}")));
+                        }
+                        Err(err) => self.send(Outcome::Failed(err)),
+                    }
+                }
                 other => self.send(Outcome::Failed(format!("{other} is not part of rio init"))),
             },
+            Effect::Fetch(name) if name.starts_with("models:catalog:") => {
+                let key = name.trim_start_matches("models:catalog:").to_owned();
+                spawn_catalog_fetch(&self.runtime, self.reply.clone(), key);
+            }
             Effect::Start(args) if args.iter().any(|a| a == "--endpoint") => self.connect(&args),
             Effect::Start(args) => self.deploy(&args),
             Effect::Open(target) => {
@@ -662,6 +905,9 @@ mod tests {
                 subdomain: None,
                 scopes: Vec::new(),
                 plan: None,
+                reviewer: String::new(),
+                verifier: String::new(),
+                custom_provider: Default::default(),
             },
             connect: ConnectData {
                 url: String::new(),
@@ -669,6 +915,11 @@ mod tests {
                 env_token: false,
             },
             handoff: Handoff::default(),
+            repo_root: None,
+            repo_has_default_profile: false,
+            global_configured: false,
+            existing_endpoint: None,
+            loading_probes: false,
         }
     }
 
@@ -715,6 +966,10 @@ mod tests {
         for ch in token.chars() {
             press(KeyCode::Char(ch));
         }
+        assert!(
+            press(KeyCode::Enter).is_empty(),
+            "Enter on Token advances to Submit rather than submitting early"
+        );
         let effects = press(KeyCode::Enter);
         assert_eq!(
             effects,

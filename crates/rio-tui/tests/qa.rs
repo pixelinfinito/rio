@@ -955,13 +955,17 @@ fn q2_enter_opens_the_focused_cell() {
 }
 
 #[test]
-fn q2_l_follows_the_focused_cell() {
+fn q2_f_follows_the_focused_cell_and_l_moves_right() {
     let mut app = App::new(qa::matrix(matrix_data()), Theme::default());
     assert!(text(&app).contains("LIVE · checkout × desktop·dark"));
-    app.update(press(KeyCode::Char('l')));
+    app.update(press(KeyCode::Char('f')));
     assert!(text(&app).contains("LOG · checkout × mobile·dark"));
-    app.update(press(KeyCode::Char('l')));
+    app.update(press(KeyCode::Char('f')));
     assert!(text(&app).contains("LIVE · checkout × desktop·dark"));
+    // Vim `l` moves right instead of toggling follow log.
+    app.update(press(KeyCode::Char('l')));
+    app.update(press(KeyCode::Char('f')));
+    assert!(text(&app).contains("LOG · checkout × desktop·light"));
 }
 
 fn fixture_report() -> Report {

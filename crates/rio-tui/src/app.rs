@@ -109,18 +109,28 @@ pub struct Session {
     pub report: Option<Report>,
     /// The report was saved or exported since it changed.
     pub saved: bool,
+    /// User interacted with findings (dismissed/applied) so quitting should confirm.
+    pub modified: bool,
     /// The process exit code once the review is over.
     pub exit_code: Option<u8>,
     /// Ctrl-C was pressed once.
     pub interrupted: bool,
-    /// The last effect outcome, for the footer.
+    /// The last effect outcome, for the global toast bar.
     pub notice: Option<Outcome>,
+    /// Tick when `notice` was set, used for automatic expiry.
+    pub notice_tick: u64,
     /// Ticks since the session started (4 per second).
     pub ticks: u64,
     /// How QA screenshots are drawn, and the ones loaded so far.
     pub images: crate::images::Images,
     /// Reports of QA cells run again after the first run, oldest first.
     pub reruns: Vec<Report>,
+    /// Compact navigation breadcrumb computed from the screen stack when depth > 1.
+    pub breadcrumb: Option<String>,
+    /// Loaded model catalog entries for the searchable model picker.
+    pub model_catalog: Vec<crate::widgets::CatalogEntry>,
+    /// Status note for the model catalog (e.g. `cached catalog` or `offline fallback`).
+    pub model_catalog_note: Option<String>,
 }
 
 impl Session {
@@ -234,11 +244,59 @@ impl App {
         let mut effects = Vec::new();
         if let Msg::Tick = msg {
             self.session.ticks += 1;
+            if self.session.notice.is_some()
+                && self.session.ticks.saturating_sub(self.session.notice_tick) >= 16
+            {
+                self.session.notice = None;
+            }
         }
         if let Msg::Done(outcome) = &msg {
-            self.session.notice = Some(outcome.clone());
+            match outcome {
+                Outcome::Ok(_) | Outcome::Failed(_) => {
+                    self.session.notice = Some(outcome.clone());
+                    self.session.notice_tick = self.session.ticks;
+                }
+                Outcome::Value(name, val) if name == "models:catalog" => {
+                    if let Some(items) = val.get("models").and_then(serde_json::Value::as_array) {
+                        self.session.model_catalog = items
+                            .iter()
+                            .filter_map(|v| {
+                                Some(crate::widgets::CatalogEntry {
+                                    id: v.get("id")?.as_str()?.to_owned(),
+                                    display_name: v
+                                        .get("display_name")
+                                        .and_then(serde_json::Value::as_str)
+                                        .unwrap_or("")
+                                        .to_owned(),
+                                    context_length: v
+                                        .get("context_length")
+                                        .and_then(serde_json::Value::as_u64),
+                                    input_per_million: v
+                                        .get("input_per_million")
+                                        .and_then(serde_json::Value::as_f64),
+                                    output_per_million: v
+                                        .get("output_per_million")
+                                        .and_then(serde_json::Value::as_f64),
+                                    recommended: v
+                                        .get("recommended")
+                                        .and_then(serde_json::Value::as_bool)
+                                        .unwrap_or(false),
+                                })
+                            })
+                            .collect();
+                    }
+                    self.session.model_catalog_note = val
+                        .get("note")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_owned);
+                }
+                Outcome::Value(_, _) => {}
+            }
         }
         if let Msg::Key(key) = msg {
+            if self.session.notice.is_some() {
+                self.session.notice = None;
+            }
             let action = self.global(key);
             self.apply(action, &mut effects);
         } else {
@@ -268,6 +326,7 @@ impl App {
             self.apply(action, &mut effects);
         }
         self.catch_up(&mut effects);
+        self.sync_breadcrumb();
         if effects
             .iter()
             .any(|e| matches!(e, Effect::Quit | Effect::Kill))
@@ -275,6 +334,20 @@ impl App {
             self.done = true;
         }
         effects
+    }
+
+    fn sync_breadcrumb(&mut self) {
+        let trail: Vec<&'static str> = self
+            .stack
+            .iter()
+            .map(|s| s.title())
+            .filter(|t| !is_overlay(t))
+            .collect();
+        self.session.breadcrumb = if trail.len() > 1 {
+            Some(trail.join(" › "))
+        } else {
+            None
+        };
     }
 
     fn global(&mut self, key: KeyEvent) -> Action {
@@ -310,9 +383,17 @@ impl App {
         }
     }
 
-    /// `q`: offer to save an unsaved report first.
+    /// `q`: offer to save an unsaved report first (skip nagging on clean 0-finding runs).
     pub fn quit(&mut self) -> Action {
-        if self.session.report.is_some() && !self.session.saved {
+        let has_findings = self
+            .session
+            .report
+            .as_ref()
+            .is_some_and(|r| !r.findings.is_empty() || !r.risks.is_empty());
+        if self.session.report.is_some()
+            && !self.session.saved
+            && (has_findings || self.session.modified)
+        {
             Action::Push(Box::new(QuitDialog::default()))
         } else {
             Action::Effect(Effect::Quit)
@@ -387,19 +468,98 @@ impl App {
 
     /// Render the top screen, or the minimum-size notice.
     pub fn draw(&self, buf: &mut Buffer, area: Rect) {
-        let mut c = Canvas::new(buf, area, self.theme);
-        if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
-            too_small(&mut c);
-            return;
+        {
+            let mut c = Canvas::new(buf, area, self.theme);
+            if area.width < MIN_WIDTH || area.height < MIN_HEIGHT {
+                too_small(&mut c);
+                return;
+            }
+            let top = self.top();
+            match self.stack.len().checked_sub(2).map(|i| &self.stack[i]) {
+                Some(below) if top.floats() => {
+                    below.draw(&mut c, &self.session);
+                    c.fade(1);
+                    top.draw_over(&mut c, &self.session);
+                }
+                _ => top.draw(&mut c, &self.session),
+            }
         }
         let top = self.top();
-        match self.stack.len().checked_sub(2).map(|i| &self.stack[i]) {
-            Some(below) if top.floats() => {
-                below.draw(&mut c, &self.session);
-                c.fade(1);
-                top.draw_over(&mut c, &self.session);
+        // Compact breadcrumb pill on row 0 when nested below root (non-overlay),
+        // placed in the unused middle gap so the screen's own header context is never overwritten.
+        let mut crumb_slot: Option<(u16, String)> = None;
+        if !top.floats() && self.stack.len() > 1 {
+            if let Some(crumb) = &self.session.breadcrumb {
+                let w = area.width;
+                if w >= 80 {
+                    let row_y = area.y;
+                    let mut best_start = 0u16;
+                    let mut best_len = 0u16;
+                    let mut cur_start = None;
+                    for col in 19..w {
+                        let is_space = buf[(area.x + col, row_y)].symbol() == " ";
+                        match (is_space, cur_start) {
+                            (true, None) => cur_start = Some(col),
+                            (false, Some(s)) => {
+                                let len = col - s;
+                                if len > best_len {
+                                    best_len = len;
+                                    best_start = s;
+                                }
+                                cur_start = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(s) = cur_start {
+                        let len = w - s;
+                        if len > best_len {
+                            best_len = len;
+                            best_start = s;
+                        }
+                    }
+                    if best_len >= 12 {
+                        let room = usize::from(best_len.saturating_sub(4)).min(42);
+                        let prefix = format!("‹ {crumb}");
+                        crumb_slot = Some((best_start + 2, crate::canvas::fit(&prefix, room)));
+                    }
+                }
             }
-            _ => top.draw(&mut c, &self.session),
+        }
+        let mut c = Canvas::new(buf, area, self.theme);
+        if let Some((col, fitted)) = crumb_slot {
+            c.put(col, 0, &run(fitted, Token::Faint, Token::Panel));
+        }
+        if !top.floats() && self.stack.len() > 1 {
+            // Ensure `esc back` is surfaced in the key bar when stack depth > 1
+            // and the screen's own keybar didn't already list `esc`.
+            let keys = top.keys();
+            if !keys.iter().any(|k| k.key == "esc") {
+                let mut extended: Vec<Key> = keys.to_vec();
+                extended.push(crate::chrome::key("esc", "back"));
+                crate::chrome::keybar(&mut c, &extended);
+            }
+        }
+        // Global toast bar for action feedback (copy, save, status) above the key bar.
+        if let Some(notice) = &self.session.notice {
+            let toast = match notice {
+                Outcome::Ok(text) if !text.trim().is_empty() => Some(("✓ ", text.as_str(), Token::Pass)),
+                Outcome::Failed(text) if !text.trim().is_empty() => Some(("✕ ", text.as_str(), Token::Fail)),
+                _ => None,
+            };
+            if let Some((glyph, text, fg)) = toast {
+                let y = c.height().saturating_sub(2);
+                let room = usize::from(c.width().saturating_sub(5));
+                c.row(
+                    y,
+                    &[
+                        run(" ", fg, Token::Raise),
+                        bold(glyph, fg, Token::Raise),
+                        run(crate::canvas::fit(text, room), Token::Fg, Token::Raise),
+                    ],
+                    Token::Raise,
+                );
+            }
         }
     }
 }
@@ -490,8 +650,8 @@ impl Screen for QuitDialog {
     }
     fn on_key(&mut self, key: KeyEvent, session: &mut Session) -> Action {
         match key.code {
-            KeyCode::Up => self.choice = self.choice.saturating_sub(1),
-            KeyCode::Down => self.choice = (self.choice + 1).min(2),
+            KeyCode::Up | KeyCode::Char('k') => self.choice = self.choice.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.choice = (self.choice + 1).min(2),
             KeyCode::Enter => {
                 return match self.choice {
                     0 => {

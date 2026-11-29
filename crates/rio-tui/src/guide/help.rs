@@ -28,7 +28,7 @@ pub const GLOBAL_KEYS: &[Key] = &[
     key("?", "this help"),
     key(":", "command palette"),
     key("tab", "next pane"),
-    key("1–6", "tabs in rio qa"),
+    key("1–4", "tabs in rio qa"),
     key("esc", "back one view"),
     key("q", "quit · offers to save"),
     key("^C", "stop, keep partial"),

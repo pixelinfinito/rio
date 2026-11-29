@@ -6,6 +6,7 @@ mod docs_inventory;
 mod endpoint;
 mod github_app;
 mod lineage;
+mod models;
 mod prepare;
 mod providers;
 mod pull;
@@ -38,6 +39,7 @@ struct Cli {
 enum Command {
     /// Read embedded documentation: index, topic/section, or local search (offline).
     Docs(docs::DocsArgs),
+    /// Review local or pull-request code changes with deterministic checks, impact graph, and AI verification.
     Review(ReviewArgs),
     /// Inspect and validate browser QA contracts and journey coverage.
     Qa {
@@ -46,16 +48,27 @@ enum Command {
         #[command(flatten)]
         args: qa::QaRunArgs,
     },
+    /// Create, inspect, validate, and configure review profiles and models.
     Profile {
         #[command(subcommand)]
         command: ProfileCommand,
     },
+    /// Check local toolchains, repository config, profile validity, and endpoint health.
     Doctor(DoctorArgs),
+    /// Set up Rio globally (Cloudflare gateway or existing endpoint) or initialize this repository.
     Init {
-        #[arg(long, conflicts_with_all = ["from", "account", "name", "cf_profile", "runner", "runner_image", "workers_subdomain", "credential_store", "secrets_file", "custom_providers", "default_model", "verifier_model", "dry_run", "github_app", "github_org", "replace_private_key", "council_vendors", "no_council"])]
+        /// Connect to an already-deployed Rio endpoint URL instead of deploying a new one.
+        #[arg(long, conflicts_with_all = ["repo", "from", "account", "name", "cf_profile", "runner", "runner_image", "workers_subdomain", "credential_store", "secrets_file", "custom_providers", "default_model", "verifier_model", "dry_run", "github_app", "github_org", "replace_private_key", "council_vendors", "no_council"])]
         endpoint: Option<String>,
+        /// Read the endpoint API token from standard input and store it privately.
         #[arg(long, requires = "endpoint")]
         token_stdin: bool,
+        /// Initialize only this repository (.rio/profiles/default.yaml) without probing Cloudflare or Docker.
+        #[arg(long, conflicts_with_all = ["global", "endpoint", "from", "account", "name", "cf_profile", "runner", "runner_image", "workers_subdomain", "credential_store", "secrets_file", "custom_providers", "dry_run", "github_app", "github_org", "replace_private_key", "council_vendors", "no_council"])]
+        repo: bool,
+        /// Open global gateway setup directly regardless of repository state.
+        #[arg(long, conflicts_with = "repo")]
+        global: bool,
         /// Register a GitHub App for PR mode after deploying (skippable; replayed by --from).
         #[arg(long)]
         github_app: bool,
@@ -71,6 +84,7 @@ enum Command {
         #[command(flatten)]
         deployment: deployment::DeployArgs,
     },
+    /// Deploy or update your Rio Cloudflare Worker, AI Gateway, and runner infrastructure.
     Deploy(deployment::DeployArgs),
     /// Answer a posted finding through the configured endpoint.
     Feedback(FeedbackArgs),
@@ -153,19 +167,22 @@ impl SelectionArgs {
         }
     }
 }
-#[derive(Args)]
+#[derive(Args, Default)]
 struct ReviewArgs {
     #[arg(skip)]
     qa: Option<qa::QaRunOptions>,
     #[command(flatten)]
     selection: SelectionArgs,
+    /// Review profile name or YAML path (defaults to .rio/profiles/default.yaml, personal default, or rio/base).
     #[arg(long)]
     profile: Option<String>,
     /// Output format; without it a terminal session opens the interactive UI.
     #[arg(long, value_enum)]
     format: Option<Format>,
+    /// Run deterministic checks locally with no network calls by Rio.
     #[arg(long)]
     offline: bool,
+    /// Disable ANSI colors in terminal output (also `NO_COLOR`).
     #[arg(long)]
     no_color: bool,
     /// Draw only ASCII characters (also `RIO_ASCII=1`), for terminals that
@@ -175,23 +192,29 @@ struct ReviewArgs {
     /// Stream plain output instead of opening the interactive UI (also `RIO_TUI=0`).
     #[arg(long)]
     no_tui: bool,
+    /// Include baseline findings outside changed hunks.
     #[arg(long)]
     show_pre_existing: bool,
     /// List findings remembered as dismissed on unchanged code in their own section.
     #[arg(long)]
     show_remembered: bool,
+    /// Review a GitHub pull request number through the configured endpoint.
     #[arg(long)]
     pr: Option<String>,
+    /// Run a deeper review with expanded agent and verification budgets.
     #[arg(long)]
     deep: bool,
+    /// Review depth preset (quick, standard, or deep); requires a configured endpoint.
     #[arg(long, value_enum, conflicts_with = "deep")]
     preset: Option<Preset>,
+    /// Mark the submission as coming from a fork.
     #[arg(long)]
     fork: bool,
     /// Mark the review as started by the nightly evaluation job, for the
     /// council's `nightly` trigger.
     #[arg(long)]
     nightly: bool,
+    /// Publish review comments and check status to the pull request (subject to profile publish policy).
     #[arg(long)]
     publish: bool,
     /// Review the current branch as a lineage held by the endpoint.
@@ -215,15 +238,70 @@ enum Preset {
 }
 #[derive(Subcommand)]
 enum ProfileCommand {
+    /// List all discoverable built-in, personal, and repository profiles.
     List,
+    /// Print a profile's resolved (or raw) YAML and inheritance chain.
     Show {
+        /// Profile name or path to inspect.
         reference: String,
+        /// Print the file as written without applying inheritance.
         #[arg(long)]
         raw: bool,
     },
+    /// Validate a profile against the schema and semantic guardrails.
     Validate {
+        /// Profile name or path (defaults to the active default profile).
         reference: Option<String>,
     },
+    /// Scaffold a repository review profile (default: .rio/profiles/default.yaml).
+    Init(ProfileInitArgs),
+    /// Inspect or update reviewer and verifier models in a profile.
+    Models(ProfileModelsArgs),
+}
+#[derive(Args, Default)]
+struct ProfileInitArgs {
+    /// Profile name inside .rio/profiles/<name>.yaml (default: default).
+    #[arg(long, default_value = "default")]
+    name: String,
+    /// Explicit destination file path instead of .rio/profiles/<name>.yaml.
+    #[arg(long, value_name = "PATH")]
+    output: Option<PathBuf>,
+    /// Parent profile to extend (default: rio/base).
+    #[arg(long, default_value = "rio/base")]
+    extends: String,
+    /// Reviewer model route (e.g. openrouter/anthropic/claude-sonnet-4).
+    #[arg(long, value_name = "ROUTE")]
+    default_model: Option<String>,
+    /// Verifier model route (e.g. openrouter/openai/gpt-4.1).
+    #[arg(long, value_name = "ROUTE")]
+    verifier_model: Option<String>,
+    /// Review posture: critical-only, balanced, or thorough.
+    #[arg(long, value_name = "POSTURE")]
+    posture: Option<String>,
+    /// Overwrite an existing profile file instead of failing.
+    #[arg(long)]
+    force: bool,
+    /// Use terminal prompts instead of opening the interactive UI (also `RIO_TUI=0`).
+    #[arg(long)]
+    no_tui: bool,
+}
+#[derive(Args, Default)]
+struct ProfileModelsArgs {
+    /// Target ~/.config/rio/profiles/default.yaml instead of the repository profile.
+    #[arg(long)]
+    global: bool,
+    /// Target a specific profile name or YAML path.
+    #[arg(long, value_name = "NAME_OR_PATH", conflicts_with = "global")]
+    profile: Option<String>,
+    /// New reviewer model route (models.default).
+    #[arg(long, value_name = "ROUTE")]
+    default_model: Option<String>,
+    /// New verifier model route (models.verifier).
+    #[arg(long, value_name = "ROUTE")]
+    verifier_model: Option<String>,
+    /// Use terminal prompts instead of opening the interactive UI (also `RIO_TUI=0`).
+    #[arg(long)]
+    no_tui: bool,
 }
 #[derive(Args)]
 struct DoctorArgs {
@@ -235,6 +313,7 @@ struct DoctorArgs {
     all_roots: bool,
     #[command(flatten)]
     selection: SelectionArgs,
+    /// Output format (terminal or json).
     #[arg(long, value_enum, default_value = "terminal")]
     format: DoctorFormat,
 }
@@ -262,24 +341,58 @@ async fn main() -> ExitCode {
             Some(command) => qa::run(command).await,
             None => qa::run_journeys(args).await,
         },
-        Command::Profile { command } => run_profile(command),
+        Command::Profile { command } => run_profile(command).await,
         Command::Doctor(args) => run_doctor(args).await,
         Command::Init {
             endpoint,
             token_stdin,
+            repo,
+            global,
             github_app,
             github_org,
             replace_private_key,
             deployment,
             no_tui,
         } => {
-            if let Some(endpoint) = endpoint {
+            if repo {
+                let cwd = match current_dir() {
+                    Ok(cwd) => cwd,
+                    Err(error) => {
+                        eprintln!("{error:#}");
+                        return ExitCode::from(3);
+                    }
+                };
+                if GixRepo::discover(&cwd).is_err() {
+                    eprintln!("not_a_repository: rio init --repo must be run inside a Git repository");
+                    return ExitCode::from(3);
+                }
+                if tui::interactive(false, no_tui) {
+                    tui::init(github_app, github_org, tui::InitScope::Repo).await
+                } else {
+                    run_profile_init(ProfileInitArgs {
+                        name: "default".into(),
+                        output: None,
+                        extends: "rio/base".into(),
+                        default_model: deployment.default_model,
+                        verifier_model: deployment.verifier_model,
+                        posture: None,
+                        force: false,
+                        no_tui: true,
+                    })
+                    .await
+                }
+            } else if let Some(endpoint) = endpoint {
                 run_init(endpoint, token_stdin)
             } else if !deployment.chosen()
                 && replace_private_key.is_none()
                 && tui::interactive(false, no_tui)
             {
-                tui::init(github_app, github_org).await
+                let scope = if global {
+                    tui::InitScope::Global
+                } else {
+                    tui::InitScope::Auto
+                };
+                tui::init(github_app, github_org, scope).await
             } else {
                 let dry_run = deployment.dry_run;
                 let replay = deployment.from.is_some();
@@ -575,19 +688,81 @@ async fn execute_review(args: &ReviewArgs, hooks: Hooks) -> Result<Executed, Rev
             "--fork requires a configured endpoint and online mode; local reviews execute repository commands".into(),
             Vec::new(),));
     }
-    let mut profile = match loader(Some(repo.root().into()), &config, cwd)
+    let mut profile = match loader(Some(repo.root().into()), &config, cwd.clone())
         .load_with_preset(args.profile.as_deref(), preset)
     {
         Ok(profile) => profile,
         Err(error) => {
-            return Err(ReviewError::new(
-                2,
-                "invalid_profile",
-                error.to_string(),
-                error.to_string().lines().map(str::to_owned).collect(),
-            ));
+            let err_text = error.to_string();
+            let missing_default = args.profile.as_deref() == Some("default")
+                && err_text.contains("profile not found");
+            if missing_default {
+                if args.format() == Format::Terminal
+                    && io::stdin().is_terminal()
+                    && io::stderr().is_terminal()
+                    && prompt_create_default_profile(repo.root(), &config).await
+                {
+                    match loader(Some(repo.root().into()), &config, cwd.clone())
+                        .load_with_preset(args.profile.as_deref(), preset)
+                    {
+                        Ok(created) => created,
+                        Err(e) => {
+                            return Err(ReviewError::new(
+                                2,
+                                "invalid_profile",
+                                e.to_string(),
+                                e.to_string().lines().map(str::to_owned).collect(),
+                            ));
+                        }
+                    }
+                } else {
+                    let hint = "No default.yaml profile found. Run `rio profile init` or `rio init --repo` to create .rio/profiles/default.yaml, or pass `--offline` for deterministic checks only.";
+                    let msg = format!("{err_text}\nHint: {hint}");
+                    return Err(ReviewError::new(
+                        2,
+                        "missing_default_profile",
+                        msg,
+                        vec![err_text, hint.to_owned()],
+                    ));
+                }
+            } else {
+                return Err(ReviewError::new(
+                    2,
+                    "invalid_profile",
+                    err_text.clone(),
+                    err_text.lines().map(str::to_owned).collect(),
+                ));
+            }
         }
     };
+    let online = config.endpoint_url.is_some() && !args.offline;
+    let implicit_base_no_models = online
+        && args.profile.is_none()
+        && profile.profile.models.get("default").is_none()
+        && !repo.root().join(".rio/profiles/default.yaml").exists();
+    if implicit_base_no_models {
+        let hint = "No .rio/profiles/default.yaml with configured models was found (falling back to rio/base with empty models). Run `rio profile init` or `rio init --repo` to create one, or pass `--offline` for deterministic checks only.";
+        if args.format() == Format::Terminal
+            && io::stdin().is_terminal()
+            && io::stderr().is_terminal()
+            && prompt_create_default_profile(repo.root(), &config).await
+        {
+            if let Ok(created) = loader(Some(repo.root().into()), &config, cwd)
+                .load_with_preset(args.profile.as_deref(), preset)
+            {
+                profile = created;
+            }
+        } else if matches!(args.preset, Some(Preset::Quick)) {
+            return Err(ReviewError::new(
+                2,
+                "missing_default_profile",
+                hint.to_owned(),
+                vec![hint.to_owned()],
+            ));
+        } else {
+            eprintln!("Warning: {hint}");
+        }
+    }
     if let Some(options) = &args.qa
         && let Err(error) = qa::configure_run(&mut profile, options)
     {
@@ -905,67 +1080,184 @@ fn document(
         Format::Terminal => Ok(render_terminal(report, options).into_bytes()),
     }
 }
-fn run_profile(command: ProfileCommand) -> u8 {
-    let result = (|| -> anyhow::Result<()> {
-        let cwd = current_dir()?;
-        let root = GixRepo::discover(&cwd)
-            .ok()
-            .map(|repo| repo.root().to_owned());
-        let config = MachineConfig::load(root.as_deref().unwrap_or(&cwd))?;
-        let loader = loader(root, &config, cwd);
-        match command {
-            ProfileCommand::List => {
-                for profile in loader.list()? {
-                    let source = match &profile.source {
-                        ProfileSource::BuiltIn(_) => "built-in",
-                        ProfileSource::Repo(_) => "repo",
-                        ProfileSource::Personal(_) => "personal",
-                        ProfileSource::File(_) => "file",
-                    };
-                    println!(
-                        "{}{} [{}] {}{}",
-                        if profile.is_default { "* " } else { "  " },
-                        profile.name,
-                        source,
-                        profile.source.label(),
-                        profile
-                            .extends
-                            .map(|parent| format!(" extends {parent}"))
-                            .unwrap_or_default()
-                    );
+async fn run_profile(command: ProfileCommand) -> u8 {
+    match command {
+        ProfileCommand::Init(args) => return run_profile_init(args).await,
+        ProfileCommand::Models(args) => return run_profile_models(args).await,
+        other => {
+            let result = (|| -> anyhow::Result<()> {
+                let cwd = current_dir()?;
+                let root = GixRepo::discover(&cwd)
+                    .ok()
+                    .map(|repo| repo.root().to_owned());
+                let config = MachineConfig::load(root.as_deref().unwrap_or(&cwd))?;
+                let loader = loader(root, &config, cwd);
+                match other {
+                    ProfileCommand::List => {
+                        for profile in loader.list()? {
+                            let source = match &profile.source {
+                                ProfileSource::BuiltIn(_) => "built-in",
+                                ProfileSource::Repo(_) => "repo",
+                                ProfileSource::Personal(_) => "personal",
+                                ProfileSource::File(_) => "file",
+                            };
+                            println!(
+                                "{}{} [{}] {}{}",
+                                if profile.is_default { "* " } else { "  " },
+                                profile.name,
+                                source,
+                                profile.source.label(),
+                                profile
+                                    .extends
+                                    .map(|parent| format!(" extends {parent}"))
+                                    .unwrap_or_default()
+                            );
+                        }
+                    }
+                    ProfileCommand::Show { reference, raw } => {
+                        let profile = loader.load(Some(&reference))?;
+                        println!(
+                            "# Source: {}\n# Chain: {}",
+                            profile
+                                .sources
+                                .first()
+                                .map(|s| s.label())
+                                .unwrap_or_default(),
+                            profile.chain.join(" -> ")
+                        );
+                        // Unconfigured council members and a council that will be skipped.
+                        for warning in profile.warnings.iter().filter(|w| w.path == "$.council") {
+                            println!("# Council: {}", warning.message);
+                        }
+                        if raw {
+                            print!("{}", loader.discover(Some(&reference))?.read()?);
+                        } else {
+                            print!("{}", profile.to_yaml()?);
+                        }
+                    }
+                    ProfileCommand::Validate { reference } => {
+                        let profile = loader.load(reference.as_deref())?;
+                        println!("Valid: {}", profile.profile.name);
+                        for warning in profile.warnings {
+                            eprintln!("Warning: {warning}");
+                        }
+                    }
+                    ProfileCommand::Init(_) | ProfileCommand::Models(_) => unreachable!(),
                 }
-            }
-            ProfileCommand::Show { reference, raw } => {
-                let profile = loader.load(Some(&reference))?;
-                println!(
-                    "# Source: {}\n# Chain: {}",
-                    profile
-                        .sources
-                        .first()
-                        .map(|s| s.label())
-                        .unwrap_or_default(),
-                    profile.chain.join(" -> ")
-                );
-                // Unconfigured council members and a council that will be skipped.
-                for warning in profile.warnings.iter().filter(|w| w.path == "$.council") {
-                    println!("# Council: {}", warning.message);
-                }
-                if raw {
-                    print!("{}", loader.discover(Some(&reference))?.read()?);
-                } else {
-                    print!("{}", profile.to_yaml()?);
-                }
-            }
-            ProfileCommand::Validate { reference } => {
-                let profile = loader.load(reference.as_deref())?;
-                println!("Valid: {}", profile.profile.name);
-                for warning in profile.warnings {
-                    eprintln!("Warning: {warning}");
+                Ok(())
+            })();
+            match result {
+                Ok(()) => 0,
+                Err(error) => {
+                    eprintln!("{}", redact(&format!("{error:#}")));
+                    2
                 }
             }
         }
-        Ok(())
-    })();
+    }
+}
+
+pub(crate) fn personal_default_models(config_dir: &std::path::Path) -> (String, String) {
+    let personal = config_dir.join("profiles/default.yaml");
+    if let Ok(raw) = std::fs::read_to_string(&personal)
+        && let Ok((d, v)) = rio_profile::extract_profile_models(&raw)
+    {
+        let default = d.unwrap_or_else(|| "openrouter/anthropic/claude-sonnet-4".into());
+        let verifier = v.unwrap_or_else(|| "openrouter/openai/gpt-4.1".into());
+        return (default, verifier);
+    }
+    (
+        "openrouter/anthropic/claude-sonnet-4".into(),
+        "openrouter/openai/gpt-4.1".into(),
+    )
+}
+
+async fn run_profile_init(args: ProfileInitArgs) -> u8 {
+    let result = async {
+        let cwd = current_dir()?;
+        let repo_root = GixRepo::discover(&cwd)
+            .ok()
+            .map(|repo| repo.root().to_owned());
+        let target = match &args.output {
+            Some(path) => path.clone(),
+            None => {
+                let root = repo_root.as_deref().ok_or_else(|| {
+                    anyhow::anyhow!("not inside a Git repository; pass --output PATH to write outside a repo")
+                })?;
+                root.join(".rio/profiles").join(format!("{}.yaml", args.name))
+            }
+        };
+        if target.exists() && !args.force {
+            anyhow::bail!(
+                "profile already exists at {} (pass --force to overwrite)",
+                target.display()
+            );
+        }
+        let config_dir = config::config_directory()?;
+        let (suggested_default, suggested_verifier) = personal_default_models(&config_dir);
+        let interactive = !args.no_tui && io::stdin().is_terminal() && io::stderr().is_terminal();
+
+        let (default_model, verifier_model) = match (args.default_model, args.verifier_model) {
+            (Some(d), Some(v)) => (d, v),
+            (d_opt, v_opt) if interactive => {
+                let catalog_svc = models::ModelCatalogService::new(&config_dir);
+                let mut catalog = catalog_svc
+                    .load(&models::CatalogProvider::OpenRouter, None, false)
+                    .await
+                    .models;
+                if catalog.is_empty() {
+                    catalog = models::all_curated_models();
+                } else {
+                    catalog.extend(models::curated_models(&models::CatalogProvider::OpenAi));
+                    catalog.extend(models::curated_models(&models::CatalogProvider::Anthropic));
+                }
+                let d = match d_opt {
+                    Some(d) => d,
+                    None => models::prompt_model_searchable(
+                        "Reviewer model (models.default)",
+                        &suggested_default,
+                        &catalog,
+                        None,
+                    )?,
+                };
+                let v = match v_opt {
+                    Some(v) => v,
+                    None => models::prompt_model_searchable(
+                        "Verifier model (models.verifier)",
+                        &suggested_verifier,
+                        &catalog,
+                        Some(&d),
+                    )?,
+                };
+                (d, v)
+            }
+            (Some(d), None) => (d.clone(), d),
+            (None, Some(v)) => (suggested_default, v),
+            (None, None) => (suggested_default, suggested_verifier),
+        };
+
+        let yaml = rio_profile::render_default_profile(&rio_profile::ProfileScaffoldOptions {
+            name: &args.name,
+            extends: &args.extends,
+            default_model: &default_model,
+            verifier_model: &verifier_model,
+            posture: args.posture.as_deref(),
+        })
+        .map_err(anyhow::Error::msg)?;
+
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        rio_engine::atomic_write(&target, yaml.as_bytes())?;
+
+        // Validate generated file immediately.
+        let config = MachineConfig::load(repo_root.as_deref().unwrap_or(&cwd))?;
+        let profile_loader = loader(repo_root, &config, cwd);
+        profile_loader.load(Some(&target.display().to_string()))?;
+        println!("Created profile {}", target.display());
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
     match result {
         Ok(()) => 0,
         Err(error) => {
@@ -973,6 +1265,139 @@ fn run_profile(command: ProfileCommand) -> u8 {
             2
         }
     }
+}
+
+async fn run_profile_models(args: ProfileModelsArgs) -> u8 {
+    let result = async {
+        let cwd = current_dir()?;
+        let repo_root = GixRepo::discover(&cwd)
+            .ok()
+            .map(|repo| repo.root().to_owned());
+        let config_dir = config::config_directory()?;
+        let config = MachineConfig::load(repo_root.as_deref().unwrap_or(&cwd))?;
+        let target = if args.global {
+            config_dir.join("profiles/default.yaml")
+        } else if let Some(spec) = &args.profile {
+            let p = PathBuf::from(spec);
+            if p.exists() {
+                p
+            } else {
+                let profile_loader = loader(repo_root.clone(), &config, cwd.clone());
+                match profile_loader.discover(Some(spec))? {
+                    ProfileSource::Repo(p) | ProfileSource::Personal(p) | ProfileSource::File(p) => p,
+                    ProfileSource::BuiltIn(name) => {
+                        anyhow::bail!("built-in profile {name} is read-only; run `rio profile init` to create a writable profile")
+                    }
+                }
+            }
+        } else if let Some(root) = &repo_root {
+            let repo_default = root.join(".rio/profiles/default.yaml");
+            if repo_default.exists() {
+                repo_default
+            } else {
+                config_dir.join("profiles/default.yaml")
+            }
+        } else {
+            config_dir.join("profiles/default.yaml")
+        };
+
+        if !target.exists() {
+            anyhow::bail!(
+                "profile not found at {} — run `rio profile init` first",
+                target.display()
+            );
+        }
+
+        let original = std::fs::read_to_string(&target)?;
+        let (cur_default, cur_verifier) =
+            rio_profile::extract_profile_models(&original).map_err(anyhow::Error::msg)?;
+
+        let interactive = !args.no_tui && io::stdin().is_terminal() && io::stderr().is_terminal();
+        let (new_default, new_verifier) = if args.default_model.is_some() || args.verifier_model.is_some() {
+            (args.default_model, args.verifier_model)
+        } else if interactive {
+            let catalog_svc = models::ModelCatalogService::new(&config_dir);
+            let mut catalog = catalog_svc
+                .load(&models::CatalogProvider::OpenRouter, None, false)
+                .await
+                .models;
+            if catalog.is_empty() {
+                catalog = models::all_curated_models();
+            } else {
+                catalog.extend(models::curated_models(&models::CatalogProvider::OpenAi));
+                catalog.extend(models::curated_models(&models::CatalogProvider::Anthropic));
+            }
+            let def_str = cur_default
+                .as_deref()
+                .unwrap_or("openrouter/anthropic/claude-sonnet-4");
+            let ver_str = cur_verifier
+                .as_deref()
+                .unwrap_or("openrouter/openai/gpt-4.1");
+            let d = models::prompt_model_searchable("Reviewer model (models.default)", def_str, &catalog, None)?;
+            let v = models::prompt_model_searchable("Verifier model (models.verifier)", ver_str, &catalog, Some(&d))?;
+            (Some(d), Some(v))
+        } else {
+            println!("Profile: {}", target.display());
+            println!("  default:  {}", cur_default.as_deref().unwrap_or("(unset)"));
+            println!("  verifier: {}", cur_verifier.as_deref().unwrap_or("(unset)"));
+            return Ok(());
+        };
+
+        let updated = rio_profile::update_profile_models(
+            &original,
+            new_default.as_deref(),
+            new_verifier.as_deref(),
+        )
+        .map_err(anyhow::Error::msg)?;
+
+        // Validate updated YAML before writing.
+        let temp_check = tempfile::NamedTempFile::new_in(
+            target.parent().unwrap_or_else(|| std::path::Path::new(".")),
+        )?;
+        std::fs::write(temp_check.path(), updated.as_bytes())?;
+        let profile_loader = loader(repo_root, &config, cwd);
+        profile_loader.load(Some(&temp_check.path().display().to_string()))?;
+
+        rio_engine::atomic_write(&target, updated.as_bytes())?;
+        println!("Updated models in {}", target.display());
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    match result {
+        Ok(()) => 0,
+        Err(error) => {
+            eprintln!("{}", redact(&format!("{error:#}")));
+            2
+        }
+    }
+}
+
+async fn prompt_create_default_profile(repo_root: &std::path::Path, config: &MachineConfig) -> bool {
+    eprint!(
+        "No .rio/profiles/default.yaml found. Create one now? [Y/n] "
+    );
+    let _ = io::stderr().flush();
+    let mut answer = String::new();
+    if io::stdin().read_line(&mut answer).is_err() {
+        return false;
+    }
+    let trimmed = answer.trim().to_ascii_lowercase();
+    if !(trimmed.is_empty() || trimmed == "y" || trimmed == "yes") {
+        return false;
+    }
+    let _ = config;
+    run_profile_init(ProfileInitArgs {
+        name: "default".into(),
+        output: Some(repo_root.join(".rio/profiles/default.yaml")),
+        extends: "rio/base".into(),
+        default_model: None,
+        verifier_model: None,
+        posture: None,
+        force: false,
+        no_tui: false,
+    })
+    .await
+        == 0
 }
 /// `rio init`'s GitHub App step (docs/github-app.md): register through the
 /// manifest flow, or replace the private key of the registered app.
@@ -1528,9 +1953,9 @@ fn connect_endpoint_in(
                     .collect(),
             ),
         );
-    // Explicit endpoint connection uses the supplied client credential, rather
-    // than a keychain secret associated with a previously managed deployment.
-    document.as_table_mut().unwrap().remove("deployment");
+    // Preserve any existing `[deployment]` metadata so switching endpoints
+    // does not destroy prior deployment choices; `endpoint_token` prefers the
+    // explicit `credentials` file beside `config.toml` when present.
     if previous_endpoint.as_deref()
         != document
             .get("endpoint")

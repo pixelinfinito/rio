@@ -129,7 +129,7 @@ pub struct CheckPreview {
 const KEYS: &[Key] = &[
     focus("y", "publish"),
     key("n", "keep local"),
-    key("e", "edit selection"),
+    key("e", "inspect items"),
     key("↑↓", "preview item"),
     key("esc", "back"),
 ];
@@ -334,6 +334,10 @@ impl Screen for PublishScreen {
             KeyCode::Up | KeyCode::Char('k') => self.cursor = self.cursor.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') if self.cursor + 1 < items => {
                 self.cursor += 1;
+            }
+            KeyCode::Esc if self.browsing => {
+                self.browsing = false;
+                return Action::Many(vec![]);
             }
             _ => {}
         }
