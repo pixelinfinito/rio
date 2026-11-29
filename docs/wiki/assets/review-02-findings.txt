@@ -1,6 +1,6 @@
  ▃▅▇▇▇▅▃▃▁▁▁▃ rio  feature/parser-guards → origin/main · rio/openrouter · standard             ✕ exit 1 · 2 fail  2m14s 
                         │                                      │                                                        
-  FILTER                │ Findings 7            sort: policy ▾ │ 8c1e4a9b Possible null dereference in parseHeader      
+  FILTER                │ Findings 7              sort: policy │ 8c1e4a9b Possible null dereference in parseHeader      
 ▌   All               7 │──────────────────────────────────────│ [new] [error] [defect] [static_proven] [FAIL]          
   ● new               3 │  ● 3a90c2d1 TS2322 string → nu… FAIL │                                                        
   ▲ worsened          1 │         src/a.ts:12           proven │ rule      correctness/null-deref                       

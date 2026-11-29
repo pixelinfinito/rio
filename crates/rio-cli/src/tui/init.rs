@@ -382,7 +382,8 @@ pub(crate) fn write_profile_from_json(
         .load(Some(&target.display().to_string()))
         .map_err(|e| e.to_string())?;
 
-    if !global && write_review_md
+    if !global
+        && write_review_md
         && let Some(root) = repo_root.as_deref()
     {
         let review_md = root.join("REVIEW.md");

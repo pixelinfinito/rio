@@ -363,7 +363,9 @@ async fn main() -> ExitCode {
                     }
                 };
                 if GixRepo::discover(&cwd).is_err() {
-                    eprintln!("not_a_repository: rio init --repo must be run inside a Git repository");
+                    eprintln!(
+                        "not_a_repository: rio init --repo must be run inside a Git repository"
+                    );
                     return ExitCode::from(3);
                 }
                 if tui::interactive(false, no_tui) {
@@ -738,7 +740,7 @@ async fn execute_review(args: &ReviewArgs, hooks: Hooks) -> Result<Executed, Rev
     let online = config.endpoint_url.is_some() && !args.offline;
     let implicit_base_no_models = online
         && args.profile.is_none()
-        && profile.profile.models.get("default").is_none()
+        && !profile.profile.models.contains_key("default")
         && !repo.root().join(".rio/profiles/default.yaml").exists();
     if implicit_base_no_models {
         let hint = "No .rio/profiles/default.yaml with configured models was found (falling back to rio/base with empty models). Run `rio profile init` or `rio init --repo` to create one, or pass `--offline` for deterministic checks only.";
@@ -1082,8 +1084,8 @@ fn document(
 }
 async fn run_profile(command: ProfileCommand) -> u8 {
     match command {
-        ProfileCommand::Init(args) => return run_profile_init(args).await,
-        ProfileCommand::Models(args) => return run_profile_models(args).await,
+        ProfileCommand::Init(args) => run_profile_init(args).await,
+        ProfileCommand::Models(args) => run_profile_models(args).await,
         other => {
             let result = (|| -> anyhow::Result<()> {
                 let cwd = current_dir()?;
@@ -1182,9 +1184,12 @@ async fn run_profile_init(args: ProfileInitArgs) -> u8 {
             Some(path) => path.clone(),
             None => {
                 let root = repo_root.as_deref().ok_or_else(|| {
-                    anyhow::anyhow!("not inside a Git repository; pass --output PATH to write outside a repo")
+                    anyhow::anyhow!(
+                        "not inside a Git repository; pass --output PATH to write outside a repo"
+                    )
                 })?;
-                root.join(".rio/profiles").join(format!("{}.yaml", args.name))
+                root.join(".rio/profiles")
+                    .join(format!("{}.yaml", args.name))
             }
         };
         if target.exists() && !args.force {
@@ -1372,10 +1377,11 @@ async fn run_profile_models(args: ProfileModelsArgs) -> u8 {
     }
 }
 
-async fn prompt_create_default_profile(repo_root: &std::path::Path, config: &MachineConfig) -> bool {
-    eprint!(
-        "No .rio/profiles/default.yaml found. Create one now? [Y/n] "
-    );
+async fn prompt_create_default_profile(
+    repo_root: &std::path::Path,
+    config: &MachineConfig,
+) -> bool {
+    eprint!("No .rio/profiles/default.yaml found. Create one now? [Y/n] ");
     let _ = io::stderr().flush();
     let mut answer = String::new();
     if io::stdin().read_line(&mut answer).is_err() {

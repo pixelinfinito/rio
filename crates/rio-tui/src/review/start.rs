@@ -452,7 +452,10 @@ impl StartScreen {
                 .as_deref()
                 .map(|l| format!(" · {l}"))
                 .unwrap_or_default();
-            lines.push((Token::Fg, format!("{}  {}{}", root.root, root.language, lock)));
+            lines.push((
+                Token::Fg,
+                format!("{}  {}{}", root.root, root.language, lock),
+            ));
             for tool in &root.tools {
                 if let Some(ver) = &tool.version {
                     lines.push((
@@ -479,7 +482,10 @@ impl StartScreen {
         }
         if !self.data.warnings.is_empty() {
             lines.push((Token::Faint, String::new()));
-            lines.push((Token::Warn, format!("WARNINGS ({})", self.data.warnings.len())));
+            lines.push((
+                Token::Warn,
+                format!("WARNINGS ({})", self.data.warnings.len()),
+            ));
             for w in &self.data.warnings {
                 lines.push((Token::Warn, format!("  ▌ {w}")));
             }
@@ -499,8 +505,16 @@ impl StartScreen {
         for y in y0..y0 + bh {
             c.fill(y, x0, x1, Token::Panel);
         }
-        c.put(x0 + 2, y0, &bold("Preflight · rio doctor", Token::Fg, Token::Panel));
-        c.put_right(x1 - 2, y0, &[run("↑↓ scroll · esc close", Token::Faint, Token::Panel)]);
+        c.put(
+            x0 + 2,
+            y0,
+            &bold("Preflight · rio doctor", Token::Fg, Token::Panel),
+        );
+        c.put_right(
+            x1 - 2,
+            y0,
+            &[run("↑↓ scroll · esc close", Token::Faint, Token::Panel)],
+        );
         hrule(c, y0 + 1, x0, x1);
         let lines = self.doctor_lines();
         let rows = usize::from(bh.saturating_sub(3));
@@ -513,10 +527,7 @@ impl StartScreen {
                 &run(crate::canvas::fit(text, inner), *fg, Token::Panel),
             );
         }
-        keybar(
-            c,
-            &[key("↑↓", "scroll"), key("d/esc", "close")],
-        );
+        keybar(c, &[key("↑↓", "scroll"), key("d/esc", "close")]);
     }
 }
 
@@ -776,8 +787,11 @@ impl Screen for StartScreen {
                         .unwrap_or_default()
                         .to_owned();
                     if !prof.is_empty() {
-                        if let Some(entry) =
-                            self.data.profile_sources.iter_mut().find(|(p, _)| *p == prof)
+                        if let Some(entry) = self
+                            .data
+                            .profile_sources
+                            .iter_mut()
+                            .find(|(p, _)| *p == prof)
                         {
                             entry.1 = src.to_owned();
                         } else {
@@ -801,8 +815,7 @@ impl Screen for StartScreen {
                     self.data.missing_default_profile = missing;
                 }
                 if let Some(inv) = val.get("invalid_profile_error") {
-                    self.data.invalid_profile_error =
-                        inv.as_str().map(str::to_owned);
+                    self.data.invalid_profile_error = inv.as_str().map(str::to_owned);
                 }
                 if let Some(profiles) = val.get("profiles").and_then(serde_json::Value::as_array) {
                     let list: Vec<String> = profiles
@@ -822,7 +835,10 @@ impl Screen for StartScreen {
                         .iter()
                         .filter_map(|pair| {
                             let arr = pair.as_array()?;
-                            Some((arr.first()?.as_str()?.to_owned(), arr.get(1)?.as_str()?.to_owned()))
+                            Some((
+                                arr.first()?.as_str()?.to_owned(),
+                                arr.get(1)?.as_str()?.to_owned(),
+                            ))
                         })
                         .collect();
                     if !parsed.is_empty() {
@@ -835,7 +851,10 @@ impl Screen for StartScreen {
                         self.profile = idx;
                     }
                 }
-                if let Some(src) = val.get("profile_source").and_then(serde_json::Value::as_str) {
+                if let Some(src) = val
+                    .get("profile_source")
+                    .and_then(serde_json::Value::as_str)
+                {
                     self.data.profile_source = src.to_owned();
                     let p = self.data.profile.clone();
                     if let Some(e) = self.data.profile_sources.iter_mut().find(|(n, _)| *n == p) {
@@ -867,7 +886,11 @@ impl Screen for StartScreen {
                                     arr.iter()
                                         .filter_map(|f| {
                                             Some(ChangedFile {
-                                                status: f.get("status")?.as_str()?.chars().next()?,
+                                                status: f
+                                                    .get("status")?
+                                                    .as_str()?
+                                                    .chars()
+                                                    .next()?,
                                                 path: f.get("path")?.as_str()?.to_owned(),
                                                 added: f.get("added")?.as_u64()? as usize,
                                                 removed: f.get("removed")?.as_u64()? as usize,
@@ -1020,7 +1043,11 @@ impl StartScreen {
                 run("   ", Token::Fg, bg),
                 run(format!("{} ▾", self.profile_name()), Token::Fg, bg),
                 run("   ", Token::Fg, bg),
-                run(format!("from {}", self.current_profile_source()), Token::Faint, bg),
+                run(
+                    format!("from {}", self.current_profile_source()),
+                    Token::Faint,
+                    bg,
+                ),
             ],
         );
         let y = b + 8;
@@ -1053,7 +1080,11 @@ impl StartScreen {
                 lr,
                 &[
                     bold("✕ invalid default.yaml ", Token::Fail, Token::Bg),
-                    run(format!("({err}) · press n to recreate"), Token::Warn, Token::Bg),
+                    run(
+                        format!("({err}) · press n to recreate"),
+                        Token::Warn,
+                        Token::Bg,
+                    ),
                 ],
             );
         } else if data.missing_default_profile {
@@ -1064,7 +1095,11 @@ impl StartScreen {
                 lr,
                 &[
                     bold("⚠ no .rio/profiles/default.yaml ", Token::Warn, Token::Bg),
-                    run("· press n to create one with searchable models", Token::Dim, Token::Bg),
+                    run(
+                        "· press n to create one with searchable models",
+                        Token::Dim,
+                        Token::Bg,
+                    ),
                 ],
             );
         } else {
@@ -1089,7 +1124,11 @@ impl StartScreen {
                     lr,
                     &[
                         bold("✕ invalid default.yaml ", Token::Fail, Token::Bg),
-                        run(format!("· press n to recreate ({err})"), Token::Warn, Token::Bg),
+                        run(
+                            format!("· press n to recreate ({err})"),
+                            Token::Warn,
+                            Token::Bg,
+                        ),
                     ],
                 );
             } else if data.missing_default_profile {
@@ -1100,7 +1139,11 @@ impl StartScreen {
                     lr,
                     &[
                         bold("⚠ no models ", Token::Warn, Token::Bg),
-                        run("· press n to create .rio/profiles/default.yaml", Token::Dim, Token::Bg),
+                        run(
+                            "· press n to create .rio/profiles/default.yaml",
+                            Token::Dim,
+                            Token::Bg,
+                        ),
                     ],
                 );
             }

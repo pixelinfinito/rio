@@ -79,10 +79,7 @@ pub fn entry(data: InitData, force_repo: bool, force_global: bool) -> Box<dyn Sc
     if force_repo {
         return Box::new(RepoInit::for_repo(data, "init:write-profile"));
     }
-    if !force_global
-        && data.global_configured
-        && data.repo_root.is_some()
-        && data.pending.is_none()
+    if !force_global && data.global_configured && data.repo_root.is_some() && data.pending.is_none()
     {
         return Box::new(InitHub::new(data));
     }
@@ -184,7 +181,10 @@ impl InitData {
                     Some(Check {
                         state,
                         text: c.get("text")?.as_str()?.to_owned(),
-                        hint: c.get("hint").and_then(serde_json::Value::as_str).map(str::to_owned),
+                        hint: c
+                            .get("hint")
+                            .and_then(serde_json::Value::as_str)
+                            .map(str::to_owned),
                     })
                 })
                 .collect();
@@ -349,11 +349,7 @@ pub struct CustomProviderForm {
 
 impl CustomProviderForm {
     pub fn key_env_name(&self) -> String {
-        let slug = self
-            .slug
-            .trim()
-            .to_ascii_uppercase()
-            .replace('-', "_");
+        let slug = self.slug.trim().to_ascii_uppercase().replace('-', "_");
         if slug.is_empty() {
             "AI_GATEWAY_PROVIDER_KEY_CUSTOM".into()
         } else {

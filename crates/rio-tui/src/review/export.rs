@@ -526,7 +526,11 @@ impl Screen for ExportScreen {
                         y,
                         right,
                         &[
-                            bold(format!("⚠ {shown} exists — overwrite? "), Token::Warn, Token::Panel),
+                            bold(
+                                format!("⚠ {shown} exists — overwrite? "),
+                                Token::Warn,
+                                Token::Panel,
+                            ),
                             bold("y", Token::Signal, Token::Panel),
                             run(" overwrite  ", Token::Dim, Token::Panel),
                             bold("n/esc", Token::Fg, Token::Panel),
@@ -600,13 +604,11 @@ impl Screen for ExportScreen {
                     }
                 }
             }
-            _ if editing && self.path.editing => {
-                match self.path.on_key(key) {
-                    InputOutcome::Handled | InputOutcome::Blurred => return Action::None,
-                    InputOutcome::Submitted => return self.save(false),
-                    InputOutcome::Ignored => {}
-                }
-            }
+            _ if editing && self.path.editing => match self.path.on_key(key) {
+                InputOutcome::Handled | InputOutcome::Blurred => return Action::None,
+                InputOutcome::Submitted => return self.save(false),
+                InputOutcome::Ignored => {}
+            },
             KeyCode::Char('i') if editing => {
                 self.path.editing = true;
             }

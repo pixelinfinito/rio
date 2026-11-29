@@ -3675,7 +3675,9 @@ mod tests {
             ..Deployment::default()
         };
         let mut secrets = Secrets::default();
-        secrets.0.insert("RIO_API_TOKEN".into(), "old-deployment-secret".into());
+        secrets
+            .0
+            .insert("RIO_API_TOKEN".into(), "old-deployment-secret".into());
         secrets.save(dir.path(), &dep).unwrap();
         save_choices(dir.path(), &dep, Some("https://rio.oldteam.workers.dev")).unwrap();
         assert_eq!(

@@ -5,12 +5,12 @@ Usage: rio <COMMAND>
 
 Commands:
   docs          Read embedded documentation: index, topic/section, or local search (offline)
-  review        
+  review        Review local or pull-request code changes with deterministic checks, impact graph, and AI verification
   qa            Inspect and validate browser QA contracts and journey coverage
-  profile       
-  doctor        
-  init          
-  deploy        
+  profile       Create, inspect, validate, and configure review profiles and models
+  doctor        Check local toolchains, repository config, profile validity, and endpoint health
+  init          Set up Rio globally (Cloudflare gateway or existing endpoint) or initialize this repository
+  deploy        Deploy or update your Rio Cloudflare Worker, AI Gateway, and runner infrastructure
   feedback      Answer a posted finding through the configured endpoint
   findings      List the repository's finding registry held by the endpoint
   suppressions  List, apply or decline suppression proposals from repeated dismissals

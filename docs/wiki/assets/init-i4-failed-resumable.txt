@@ -37,4 +37,4 @@
                                                                         │                                               
   14 resources kept · retry or rio deploy reuses them                   │                                               
                                                                         │                                               
- r retry  s self-hosted  o dashboard  l log  q quit · resume later                                                      
+ r retry  s self-hosted  o dashboard  l log  esc edit choices  q quit · resume later                                    

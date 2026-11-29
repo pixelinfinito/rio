@@ -8,12 +8,12 @@ budget:
     wall_time: 10m
     tokens: 2400000
     agents_max: 3
-    verify_tokens: 320000
+    verify_tokens: 500000
   deep:
     wall_time: 10m
     tokens: 4800000
     agents_max: 5
-    verify_tokens: 320000
+    verify_tokens: 500000
 models: {}
 steps:
 - id: prepare
@@ -71,6 +71,7 @@ steps:
   parallel: false
   with:
     catalog: owasp-top10-2025
+    challenge: auto
     enabled: false
     fail_on:
       categories:
@@ -82,6 +83,7 @@ steps:
       states:
       - new
       - worsened
+    follow_up: true
     max_defects: 15
     posture: thorough
 - id: qa

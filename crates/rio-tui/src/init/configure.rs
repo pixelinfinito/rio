@@ -75,7 +75,10 @@ pub fn deploy_args(data: &ConfigureData) -> Vec<String> {
         if !slug.is_empty() && !base_url.is_empty() {
             args.extend([
                 "--custom-provider".into(),
-                format!("{slug}:{}:{base_url}", data.custom_provider.protocol.as_str()),
+                format!(
+                    "{slug}:{}:{base_url}",
+                    data.custom_provider.protocol.as_str()
+                ),
             ]);
         }
     }
@@ -312,7 +315,10 @@ impl Configure {
             } else {
                 self.form.custom_provider.slug.as_str()
             };
-            (format!("custom-{slug}/model"), format!("custom-{slug}/model"))
+            (
+                format!("custom-{slug}/model"),
+                format!("custom-{slug}/model"),
+            )
         } else {
             let (r, v) = self.form.provider.models();
             (r.to_owned(), v.to_owned())
@@ -807,7 +813,14 @@ impl Configure {
                 clip(c, 2, y, right, &[run(label, Token::Faint, Token::Bg)]);
                 let hint_w = 10u16;
                 let cells = 40.min(right.saturating_sub(11 + hint_w + 1)).max(12);
-                input.draw(c, 11, y, usize::from(cells), section == this, "provider/model");
+                input.draw(
+                    c,
+                    11,
+                    y,
+                    usize::from(cells),
+                    section == this,
+                    "provider/model",
+                );
                 clip(
                     c,
                     12 + cells,
@@ -977,7 +990,8 @@ impl Screen for Configure {
             }
         }
 
-        let ctrl_enter = key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::CONTROL);
+        let ctrl_enter =
+            key.code == KeyCode::Enter && key.modifiers.contains(KeyModifiers::CONTROL);
         if ctrl_enter {
             return self.deploy();
         }
@@ -1004,15 +1018,15 @@ impl Screen for Configure {
         }
 
         // Model fields: Enter or `/` (when not typing inside middle) opens searchable picker.
-        if matches!(self.section(), Section::Reviewer | Section::Verifier) {
-            if key.code == KeyCode::Enter {
-                let target = if self.section() == Section::Reviewer {
-                    PickerTarget::Reviewer
-                } else {
-                    PickerTarget::Verifier
-                };
-                return self.open_picker(target, session);
-            }
+        if matches!(self.section(), Section::Reviewer | Section::Verifier)
+            && key.code == KeyCode::Enter
+        {
+            let target = if self.section() == Section::Reviewer {
+                PickerTarget::Reviewer
+            } else {
+                PickerTarget::Verifier
+            };
+            return self.open_picker(target, session);
         }
 
         // Route editing keys to active TextInput when on a text field.
@@ -1165,23 +1179,23 @@ impl Screen for Configure {
                     self.form.accounts = self.data.configure.accounts.clone();
                     self.form.account = self.data.configure.account;
                 }
-            } else if name == "models:catalog" {
-                if let Some((_, picker)) = &mut self.picker {
-                    let provider_prefix = match self.form.provider {
-                        Provider::OpenRouter => "openrouter/",
-                        Provider::OpenAi => "openai/",
-                        Provider::Anthropic => "anthropic/",
-                        Provider::Custom => "custom-",
-                    };
-                    let filtered: Vec<_> = session
-                        .model_catalog
-                        .iter()
-                        .filter(|m| m.id.starts_with(provider_prefix))
-                        .cloned()
-                        .collect();
-                    if !filtered.is_empty() {
-                        picker.update_catalog(filtered, session.model_catalog_note.clone());
-                    }
+            } else if name == "models:catalog"
+                && let Some((_, picker)) = &mut self.picker
+            {
+                let provider_prefix = match self.form.provider {
+                    Provider::OpenRouter => "openrouter/",
+                    Provider::OpenAi => "openai/",
+                    Provider::Anthropic => "anthropic/",
+                    Provider::Custom => "custom-",
+                };
+                let filtered: Vec<_> = session
+                    .model_catalog
+                    .iter()
+                    .filter(|m| m.id.starts_with(provider_prefix))
+                    .cloned()
+                    .collect();
+                if !filtered.is_empty() {
+                    picker.update_catalog(filtered, session.model_catalog_note.clone());
                 }
             }
         }

@@ -1230,7 +1230,11 @@ fn enter_starts_with_the_shown_arguments_and_opens_the_live_screen() {
         )]
     );
     assert_eq!(app.top().title(), "Live review");
-    assert_eq!(app.stack.len(), 2, "StartScreen stays on stack for back-navigation");
+    assert_eq!(
+        app.stack.len(),
+        2,
+        "StartScreen stays on stack for back-navigation"
+    );
     let screen = text(&draw(&app, 120, 40, Theme::default()));
     assert!(screen.contains("Reviewing feature/parser-guards"));
     assert!(
@@ -1257,7 +1261,10 @@ fn universal_esc_back_navigation_toast_bar_and_zero_finding_summary() {
     let mut toast_buf = Buffer::empty(Rect::new(0, 0, 120, 40));
     app.draw(&mut toast_buf, Rect::new(0, 0, 120, 40));
     let toast_view = text(&toast_buf);
-    assert!(toast_view.contains("✓ copied to the clipboard"), "{toast_view}");
+    assert!(
+        toast_view.contains("✓ copied to the clipboard"),
+        "{toast_view}"
+    );
 
     // 3. StartScreen -> LiveScreen -> FindingsScreen (0 findings): clean summary,
     //    Detail -> Esc -> List -> Esc -> StartScreen, and q quits without QuitDialog!
@@ -1308,9 +1315,11 @@ fn export_asks_before_overwriting_existing_file() {
     // Pressing Enter then 'y' confirms overwrite and emits Export.
     assert!(keys(&mut app, &[KeyCode::Enter]).is_empty());
     let effects = keys(&mut app, &[KeyCode::Char('y')]);
-    assert!(effects
-        .iter()
-        .any(|e| matches!(e, Effect::Export { format, .. } if format == "md")));
+    assert!(
+        effects
+            .iter()
+            .any(|e| matches!(e, Effect::Export { format, .. } if format == "md"))
+    );
 }
 
 // ---------------------------------------------------------------- live

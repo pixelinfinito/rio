@@ -158,11 +158,8 @@ pub async fn init(github_app: bool, github_org: Option<String>, scope: InitScope
     let runtime = tokio::runtime::Handle::current();
     let outcome = tokio::task::spawn_blocking(move || {
         let handoff = data.handoff.clone();
-        let entry = rio_tui::init::entry(
-            data,
-            scope == InitScope::Repo,
-            scope == InitScope::Global,
-        );
+        let entry =
+            rio_tui::init::entry(data, scope == InitScope::Repo, scope == InitScope::Global);
         let mut app = rio_tui::App::new(entry, theme);
         app.globals = Some(rio_tui::guide::globals());
         let (reply, messages) = std::sync::mpsc::channel();

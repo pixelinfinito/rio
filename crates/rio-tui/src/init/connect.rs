@@ -169,10 +169,7 @@ impl ConnectExisting {
             "Open rio review",
             "Start reviewing changes against the connected endpoint.",
         ));
-        items.push((
-            "Back to setup modes",
-            "Return to previous setup screen.",
-        ));
+        items.push(("Back to setup modes", "Return to previous setup screen."));
         items.push(("Quit", "Leave setup and return to your shell."));
         items
     }
@@ -212,7 +209,13 @@ impl Screen for ConnectExisting {
                 ],
             );
             c.put(2, 2, &bold("Endpoint connected", Token::Pass, Token::Bg));
-            clip(c, 2, 3, right, &[run(summary.as_str(), Token::Dim, Token::Bg)]);
+            clip(
+                c,
+                2,
+                3,
+                right,
+                &[run(summary.as_str(), Token::Dim, Token::Bg)],
+            );
             rule(c, 5);
             let mut y = 7u16;
             clip(c, 2, y, right, &[heading("NEXT STEPS")]);
@@ -417,7 +420,10 @@ impl Screen for ConnectExisting {
 
         line(c, &mut y, 2, &[heading("WRITES")]);
         let config = self.data.config_file();
-        let mut writes = vec![(config, "endpoint.url · existing deployment settings preserved")];
+        let mut writes = vec![(
+            config,
+            "endpoint.url · existing deployment settings preserved",
+        )];
         if self.source == TokenSource::Stdin {
             writes.push((
                 format!("{}/credentials", self.data.config_dir),

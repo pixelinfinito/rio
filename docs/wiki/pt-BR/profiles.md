@@ -112,6 +112,29 @@ Examine o perfil base resolvido antes de substituir etapas. Dados demonstrativos
 | --- | --- | --- |
 | `<reference>` | Nome do perfil ou caminho YAML a validar; omita para validar o perfil padrão. | `—` |
 | `--help` | Mostra sintaxe e opções do comando. | `—` |
+### `rio profile init`
+
+| Argumento | Significado | Padrão / valores |
+| --- | --- | --- |
+| `--name` | Nome do perfil a gravar em `.rio/profiles/<name>.yaml`. | `default` |
+| `--output` | Caminho explícito de saída para o arquivo YAML do perfil gerado. | `—` |
+| `--extends` | Perfil base que o perfil gerado estende. | `rio/base` |
+| `--default-model` | Rota padrão de modelo do perfil gerado. | `—` |
+| `--verifier-model` | Seleciona a rota de modelo do verificador. | `—` |
+| `--posture` | Postura de revisão opcional (`balanced`, `critical-only` ou `thorough`). | `—` |
+| `--force` | Sobrescreve o arquivo de perfil de destino se ele já existir. | `false` |
+| `--no-tui` | Usa perguntas no terminal em vez do seletor interativo de modelos na TUI. | `false` |
+| `--help` | Mostra sintaxe e opções do comando. | `—` |
+### `rio profile models`
+
+| Argumento | Significado | Padrão / valores |
+| --- | --- | --- |
+| `--global` | Atualiza o perfil padrão pessoal no diretório de configuração do usuário em vez do perfil do repositório. | `false` |
+| `--profile` | Seleciona perfil nomeado ou caminho YAML explícito. | `—` |
+| `--default-model` | Rota padrão de modelo do perfil gerado. | `—` |
+| `--verifier-model` | Seleciona a rota de modelo do verificador. | `—` |
+| `--no-tui` | Usa perguntas no terminal em vez do seletor interativo de modelos na TUI. | `false` |
+| `--help` | Mostra sintaxe e opções do comando. | `—` |
 
 </details>
 

@@ -168,7 +168,11 @@ impl Screen for ChooseMode {
             ));
         }
         for (title, line1, line2, tag) in MODES {
-            let tag = if self.data.pending.is_some() { None } else { tag };
+            let tag = if self.data.pending.is_some() {
+                None
+            } else {
+                tag
+            };
             mode_rows.push((title.into(), line1.into(), line2.into(), tag));
         }
 
@@ -192,7 +196,10 @@ impl Screen for ChooseMode {
             );
             let bg = if focused { Token::Raise } else { Token::Bg };
             for (k, (line, fg)) in [
-                (line1.as_str(), if focused { Token::Dim } else { Token::Faint }),
+                (
+                    line1.as_str(),
+                    if focused { Token::Dim } else { Token::Faint },
+                ),
                 (line2.as_str(), Token::Faint),
             ]
             .into_iter()

@@ -310,5 +310,45 @@
   "rio init no_tui": {
     "en": "Use terminal setup prompts instead of the interactive setup screen.",
     "pt-BR": "Usa perguntas no terminal em vez da tela interativa de configuração."
+  },
+  "rio init repo": {
+    "en": "Initialize only this repository's `.rio/profiles/default.yaml` without touching global gateway config or probing `cf`/`docker`.",
+    "pt-BR": "Inicializa apenas o `.rio/profiles/default.yaml` deste repositório sem alterar a configuração global nem verificar `cf`/`docker`."
+  },
+  "rio init global": {
+    "en": "Open global gateway setup directly regardless of repository state.",
+    "pt-BR": "Abre diretamente a configuração global do gateway independentemente do estado do repositório."
+  },
+  "rio profile init name": {
+    "en": "Profile name to write under `.rio/profiles/<name>.yaml`.",
+    "pt-BR": "Nome do perfil a gravar em `.rio/profiles/<name>.yaml`."
+  },
+  "rio profile init output": {
+    "en": "Explicit output path for the generated profile YAML file.",
+    "pt-BR": "Caminho explícito de saída para o arquivo YAML do perfil gerado."
+  },
+  "rio profile init extends": {
+    "en": "Base profile that the generated profile extends.",
+    "pt-BR": "Perfil base que o perfil gerado estende."
+  },
+  "rio profile init posture": {
+    "en": "Optional review posture (`balanced`, `critical-only`, or `thorough`).",
+    "pt-BR": "Postura de revisão opcional (`balanced`, `critical-only` ou `thorough`)."
+  },
+  "rio profile init force": {
+    "en": "Overwrite the target profile file if it already exists.",
+    "pt-BR": "Sobrescreve o arquivo de perfil de destino se ele já existir."
+  },
+  "rio profile init no_tui": {
+    "en": "Use terminal prompts instead of the interactive model picker TUI.",
+    "pt-BR": "Usa perguntas no terminal em vez do seletor interativo de modelos na TUI."
+  },
+  "rio profile models global": {
+    "en": "Update the personal default profile in the user configuration directory instead of the repository profile.",
+    "pt-BR": "Atualiza o perfil padrão pessoal no diretório de configuração do usuário em vez do perfil do repositório."
+  },
+  "rio profile models no_tui": {
+    "en": "Use terminal prompts instead of the interactive model picker TUI.",
+    "pt-BR": "Usa perguntas no terminal em vez do seletor interativo de modelos na TUI."
   }
 }

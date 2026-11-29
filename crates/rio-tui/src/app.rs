@@ -488,41 +488,42 @@ impl App {
         // Compact breadcrumb pill on row 0 when nested below root (non-overlay),
         // placed in the unused middle gap so the screen's own header context is never overwritten.
         let mut crumb_slot: Option<(u16, String)> = None;
-        if !top.floats() && self.stack.len() > 1 {
-            if let Some(crumb) = &self.session.breadcrumb {
-                let w = area.width;
-                if w >= 80 {
-                    let row_y = area.y;
-                    let mut best_start = 0u16;
-                    let mut best_len = 0u16;
-                    let mut cur_start = None;
-                    for col in 19..w {
-                        let is_space = buf[(area.x + col, row_y)].symbol() == " ";
-                        match (is_space, cur_start) {
-                            (true, None) => cur_start = Some(col),
-                            (false, Some(s)) => {
-                                let len = col - s;
-                                if len > best_len {
-                                    best_len = len;
-                                    best_start = s;
-                                }
-                                cur_start = None;
+        if !top.floats()
+            && self.stack.len() > 1
+            && let Some(crumb) = &self.session.breadcrumb
+        {
+            let w = area.width;
+            if w >= 80 {
+                let row_y = area.y;
+                let mut best_start = 0u16;
+                let mut best_len = 0u16;
+                let mut cur_start = None;
+                for col in 19..w {
+                    let is_space = buf[(area.x + col, row_y)].symbol() == " ";
+                    match (is_space, cur_start) {
+                        (true, None) => cur_start = Some(col),
+                        (false, Some(s)) => {
+                            let len = col - s;
+                            if len > best_len {
+                                best_len = len;
+                                best_start = s;
                             }
-                            _ => {}
+                            cur_start = None;
                         }
+                        _ => {}
                     }
-                    if let Some(s) = cur_start {
-                        let len = w - s;
-                        if len > best_len {
-                            best_len = len;
-                            best_start = s;
-                        }
+                }
+                if let Some(s) = cur_start {
+                    let len = w - s;
+                    if len > best_len {
+                        best_len = len;
+                        best_start = s;
                     }
-                    if best_len >= 12 {
-                        let room = usize::from(best_len.saturating_sub(4)).min(42);
-                        let prefix = format!("‹ {crumb}");
-                        crumb_slot = Some((best_start + 2, crate::canvas::fit(&prefix, room)));
-                    }
+                }
+                if best_len >= 12 {
+                    let room = usize::from(best_len.saturating_sub(4)).min(42);
+                    let prefix = format!("‹ {crumb}");
+                    crumb_slot = Some((best_start + 2, crate::canvas::fit(&prefix, room)));
                 }
             }
         }
@@ -543,8 +544,12 @@ impl App {
         // Global toast bar for action feedback (copy, save, status) above the key bar.
         if let Some(notice) = &self.session.notice {
             let toast = match notice {
-                Outcome::Ok(text) if !text.trim().is_empty() => Some(("✓ ", text.as_str(), Token::Pass)),
-                Outcome::Failed(text) if !text.trim().is_empty() => Some(("✕ ", text.as_str(), Token::Fail)),
+                Outcome::Ok(text) if !text.trim().is_empty() => {
+                    Some(("✓ ", text.as_str(), Token::Pass))
+                }
+                Outcome::Failed(text) if !text.trim().is_empty() => {
+                    Some(("✕ ", text.as_str(), Token::Fail))
+                }
                 _ => None,
             };
             if let Some((glyph, text, fg)) = toast {

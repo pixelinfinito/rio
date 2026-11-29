@@ -902,11 +902,17 @@ fn state_aware_init_hub_pending_resume_and_failed_esc_back() {
     d.existing_endpoint = Some(URL.into());
     d.repo_root = Some("~/code/my-app".into());
     d.repo_has_default_profile = false;
-    let mut app = App::new(rio_tui::init::entry(d.clone(), false, false), Theme::default());
+    let mut app = App::new(
+        rio_tui::init::entry(d.clone(), false, false),
+        Theme::default(),
+    );
     assert_eq!(app.top().title(), "Init");
     let screen = common::lines(&draw(&app, 120, 40));
     assert!(screen.contains("Initialize this repository"), "{screen}");
-    assert!(screen.contains("global gateway already configured"), "{screen}");
+    assert!(
+        screen.contains("global gateway already configured"),
+        "{screen}"
+    );
 
     // Selecting option 0 opens RepoInit; Enter on Reviewer opens ModelPickerOverlay.
     app.update(press(KeyCode::Enter));
@@ -923,9 +929,15 @@ fn state_aware_init_hub_pending_resume_and_failed_esc_back() {
     // 2. Pending deployment puts "Resume deployment at <step>" first on ChooseMode.
     let mut pending_data = data();
     pending_data.pending = Some("secrets".into());
-    let app = App::new(rio_tui::init::entry(pending_data, false, false), Theme::default());
+    let app = App::new(
+        rio_tui::init::entry(pending_data, false, false),
+        Theme::default(),
+    );
     let pending_screen = common::lines(&draw(&app, 120, 40));
-    assert!(pending_screen.contains("Resume deployment at secrets"), "{pending_screen}");
+    assert!(
+        pending_screen.contains("Resume deployment at secrets"),
+        "{pending_screen}"
+    );
 
     // 3. Deploy Failed (I4) pops back to Configure on Esc!
     let mut app = App::new(Box::new(Configure::new(data())), Theme::default());

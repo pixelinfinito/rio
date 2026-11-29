@@ -212,15 +212,18 @@ pub fn start_data_fast(args: &ReviewArgs) -> Result<StartData, ()> {
     if chosen != "rio/base" {
         profiles.push("rio/base".into());
     }
-    let profile_source = if repo_default && (args.profile.is_none() || args.profile.as_deref() == Some("default")) {
-        ".rio/profiles/default.yaml".into()
-    } else if personal_default && (args.profile.is_none() || args.profile.as_deref() == Some("default")) {
-        format!("{}/profiles/default.yaml", config.config_dir.display())
-    } else if args.profile.as_deref() == Some("default") && !repo_default && !personal_default {
-        "missing (.rio/profiles/default.yaml)".into()
-    } else {
-        "loading…".into()
-    };
+    let profile_source =
+        if repo_default && (args.profile.is_none() || args.profile.as_deref() == Some("default")) {
+            ".rio/profiles/default.yaml".into()
+        } else if personal_default
+            && (args.profile.is_none() || args.profile.as_deref() == Some("default"))
+        {
+            format!("{}/profiles/default.yaml", config.config_dir.display())
+        } else if args.profile.as_deref() == Some("default") && !repo_default && !personal_default {
+            "missing (.rio/profiles/default.yaml)".into()
+        } else {
+            "loading…".into()
+        };
     let profile_sources = vec![(chosen.clone(), profile_source.clone())];
     let missing_default_profile = match args.profile.as_deref() {
         Some("default") => !repo_default && !personal_default,
@@ -358,11 +361,7 @@ pub fn start_data_fast(args: &ReviewArgs) -> Result<StartData, ()> {
 
 /// Run git diff selections and tool `preflight()` asynchronously after `StartScreen`
 /// has rendered its initial frame, streaming results via `"review:start-refresh"`.
-pub fn spawn_start_probes(
-    runtime: &tokio::runtime::Handle,
-    reply: Sender<Msg>,
-    probe: ProbeArgs,
-) {
+pub fn spawn_start_probes(runtime: &tokio::runtime::Handle, reply: Sender<Msg>, probe: ProbeArgs) {
     let reply_catalog = reply.clone();
     let rt = runtime.clone();
     std::thread::spawn(move || {
@@ -397,21 +396,23 @@ pub fn spawn_start_probes(
                 Some(p) => {
                     online
                         && probe.profile.is_none()
-                        && p.profile.models.get("default").is_none()
+                        && !p.profile.models.contains_key("default")
                         && !repo.root().join(".rio/profiles/default.yaml").exists()
                 }
                 None => probe.profile.as_deref() == Some("default"),
             };
-            let invalid_profile_error = if loaded.is_none()
-                && repo.root().join(".rio/profiles/default.yaml").exists()
-            {
-                loader
-                    .load(probe.profile.as_deref())
-                    .err()
-                    .map(|e| e.to_string().lines().next().unwrap_or("invalid YAML").to_owned())
-            } else {
-                None
-            };
+            let invalid_profile_error =
+                if loaded.is_none() && repo.root().join(".rio/profiles/default.yaml").exists() {
+                    loader.load(probe.profile.as_deref()).err().map(|e| {
+                        e.to_string()
+                            .lines()
+                            .next()
+                            .unwrap_or("invalid YAML")
+                            .to_owned()
+                    })
+                } else {
+                    None
+                };
             let mut changes_json = Vec::new();
             for (kind, selection, description) in [
                 (
@@ -1350,11 +1351,8 @@ impl rio_tui::terminal::Host for ReviewHost {
                             .first()
                             .map(|s| s.label())
                             .unwrap_or_else(|| profile_ref.clone());
-                        let warnings: Vec<String> = resolved
-                            .warnings
-                            .iter()
-                            .map(ToString::to_string)
-                            .collect();
+                        let warnings: Vec<String> =
+                            resolved.warnings.iter().map(ToString::to_string).collect();
                         let _ = reply.send(Msg::Done(Outcome::Value(
                             "review:profile-meta".into(),
                             serde_json::json!({

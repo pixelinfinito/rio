@@ -69,7 +69,13 @@ impl Screen for InitHub {
 
     fn draw(&self, c: &mut Canvas<'_>, _session: &Session) {
         c.clear(Token::Bg);
-        let context = format!("rio init · {}", self.data.repo_root.as_deref().unwrap_or(&self.data.config_dir));
+        let context = format!(
+            "rio init · {}",
+            self.data
+                .repo_root
+                .as_deref()
+                .unwrap_or(&self.data.config_dir)
+        );
         header(
             c,
             &context,
@@ -89,7 +95,11 @@ impl Screen for InitHub {
             (2, 5)
         };
         let tx = if tall(c) { BANNER_TEXT } else { 2 };
-        c.put(tx, title_y, &bold("Initialize this repository", Token::Fg, Token::Bg));
+        c.put(
+            tx,
+            title_y,
+            &bold("Initialize this repository", Token::Fg, Token::Bg),
+        );
         let gw_line = match &self.data.existing_endpoint {
             Some(url) => format!("✓ global gateway already configured · {url}"),
             None => format!("✓ global config found · {}", self.data.existing),
@@ -266,10 +276,16 @@ impl Screen for InitHub {
             }
             KeyCode::Enter => match self.choice() {
                 HubChoice::RepoProfile => {
-                    return Action::Push(Box::new(RepoInit::for_repo(self.data.clone(), "init:write-profile")));
+                    return Action::Push(Box::new(RepoInit::for_repo(
+                        self.data.clone(),
+                        "init:write-profile",
+                    )));
                 }
                 HubChoice::GlobalModels => {
-                    return Action::Push(Box::new(RepoInit::for_global(self.data.clone(), "init:write-profile")));
+                    return Action::Push(Box::new(RepoInit::for_global(
+                        self.data.clone(),
+                        "init:write-profile",
+                    )));
                 }
                 HubChoice::ManageGateway => {
                     return Action::Push(Box::new(ChooseMode::new(self.data.clone())));
@@ -289,7 +305,10 @@ impl Screen for InitHub {
                 if let Some(d) = val.get("default_model").and_then(serde_json::Value::as_str) {
                     self.data.configure.reviewer = d.to_owned();
                 }
-                if let Some(v) = val.get("verifier_model").and_then(serde_json::Value::as_str) {
+                if let Some(v) = val
+                    .get("verifier_model")
+                    .and_then(serde_json::Value::as_str)
+                {
                     self.data.configure.verifier = v.to_owned();
                 }
             }

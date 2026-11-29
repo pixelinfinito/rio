@@ -24,14 +24,19 @@ fn validate_model_route<'a>(label: &str, value: &'a str) -> Result<&'a str, Stri
         return Err(format!("{label} model must not be empty"));
     }
     if trimmed.chars().any(char::is_whitespace) {
-        return Err(format!("{label} model route must not contain whitespace: {trimmed:?}"));
+        return Err(format!(
+            "{label} model route must not contain whitespace: {trimmed:?}"
+        ));
     }
     Ok(trimmed)
 }
 
 fn yaml_scalar(value: &str) -> String {
     let needs_quotes = value.is_empty()
-        || value.starts_with([' ', '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`'])
+        || value.starts_with([
+            ' ', '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"',
+            '%', '@', '`',
+        ])
         || value.contains(": ")
         || value.contains(" #")
         || value.ends_with([':', ' '])
@@ -63,13 +68,13 @@ pub fn render_default_profile(opts: &ProfileScaffoldOptions<'_>) -> Result<Strin
     }
     let default_model = validate_model_route("default", opts.default_model)?;
     let verifier_model = validate_model_route("verifier", opts.verifier_model)?;
-    if let Some(posture) = opts.posture {
-        if !VALID_POSTURES.contains(&posture) {
-            return Err(format!(
-                "invalid posture {posture:?}; expected one of: {}",
-                VALID_POSTURES.join(", ")
-            ));
-        }
+    if let Some(posture) = opts.posture
+        && !VALID_POSTURES.contains(&posture)
+    {
+        return Err(format!(
+            "invalid posture {posture:?}; expected one of: {}",
+            VALID_POSTURES.join(", ")
+        ));
     }
 
     let mut out = String::new();
@@ -83,7 +88,11 @@ pub fn render_default_profile(opts: &ProfileScaffoldOptions<'_>) -> Result<Strin
     let _ = writeln!(out, "  default: {}", yaml_scalar(default_model));
     let _ = writeln!(out, "  verifier: {}", yaml_scalar(verifier_model));
 
-    let risk_voters = if default_model == verifier_model { 3 } else { 1 };
+    let risk_voters = if default_model == verifier_model {
+        3
+    } else {
+        1
+    };
     if extends == "rio/base" {
         let _ = writeln!(out, "budget:");
         let _ = writeln!(
@@ -150,7 +159,9 @@ pub fn render_default_profile(opts: &ProfileScaffoldOptions<'_>) -> Result<Strin
 }
 
 /// Read `models.default` and `models.verifier` from a raw YAML profile file.
-pub fn extract_profile_models(yaml_source: &str) -> Result<(Option<String>, Option<String>), String> {
+pub fn extract_profile_models(
+    yaml_source: &str,
+) -> Result<(Option<String>, Option<String>), String> {
     let value: serde_yaml::Value =
         serde_yaml::from_str(yaml_source).map_err(|e| format!("invalid YAML: {e}"))?;
     let models = value.get("models").and_then(serde_yaml::Value::as_mapping);
@@ -187,12 +198,8 @@ pub fn update_profile_models(
 
     // Parse first to verify the input is valid YAML and inspect existing models.
     let (existing_default, existing_verifier) = extract_profile_models(yaml_source)?;
-    let final_default = default_model
-        .map(str::to_owned)
-        .or(existing_default);
-    let final_verifier = verifier_model
-        .map(str::to_owned)
-        .or(existing_verifier);
+    let final_default = default_model.map(str::to_owned).or(existing_default);
+    let final_verifier = verifier_model.map(str::to_owned).or(existing_verifier);
 
     let trailing_newline = yaml_source.ends_with('\n');
     let mut lines: Vec<String> = yaml_source.lines().map(str::to_owned).collect();
@@ -202,7 +209,10 @@ pub fn update_profile_models(
         let trimmed = line.trim_end();
         line.starts_with("models:")
             && (trimmed == "models:"
-                || line.as_bytes().get(7).is_some_and(|b| b.is_ascii_whitespace()))
+                || line
+                    .as_bytes()
+                    .get(7)
+                    .is_some_and(|b| b.is_ascii_whitespace()))
     });
 
     match models_idx {
@@ -277,25 +287,21 @@ pub fn update_profile_models(
                             *line = format!("{indent}default: {}{comment}", yaml_scalar(m));
                             updated_default = true;
                         }
-                    } else if let Some(rest) = trimmed.strip_prefix("verifier:") {
-                        if let Some(m) = verifier_model {
-                            let comment = inline_comment(rest);
-                            *line = format!("{indent}verifier: {}{comment}", yaml_scalar(m));
-                            updated_verifier = true;
-                        }
+                    } else if let Some(rest) = trimmed.strip_prefix("verifier:")
+                        && let Some(m) = verifier_model
+                    {
+                        let comment = inline_comment(rest);
+                        *line = format!("{indent}verifier: {}{comment}", yaml_scalar(m));
+                        updated_verifier = true;
                     }
                 }
 
                 let mut to_insert = Vec::new();
-                if !updated_default {
-                    if let Some(m) = default_model {
-                        to_insert.push(format!("{indent}default: {}", yaml_scalar(m)));
-                    }
+                if !updated_default && let Some(m) = default_model {
+                    to_insert.push(format!("{indent}default: {}", yaml_scalar(m)));
                 }
-                if !updated_verifier {
-                    if let Some(m) = verifier_model {
-                        to_insert.push(format!("{indent}verifier: {}", yaml_scalar(m)));
-                    }
+                if !updated_verifier && let Some(m) = verifier_model {
+                    to_insert.push(format!("{indent}verifier: {}", yaml_scalar(m)));
                 }
                 if !to_insert.is_empty() {
                     lines.splice(insert_at..insert_at, to_insert);
@@ -327,12 +333,12 @@ pub fn update_profile_models(
 
     // If default == verifier and `risk_voters: 1` is explicitly present in a flow verify line,
     // adjust to `risk_voters: 3` so single-voter independence validation continues to pass.
-    if let (Some(d), Some(v)) = (&final_default, &final_verifier) {
-        if d == v {
-            for line in &mut lines {
-                if line.contains("risk_voters: 1") {
-                    *line = line.replace("risk_voters: 1", "risk_voters: 3");
-                }
+    if let (Some(d), Some(v)) = (&final_default, &final_verifier)
+        && d == v
+    {
+        for line in &mut lines {
+            if line.contains("risk_voters: 1") {
+                *line = line.replace("risk_voters: 1", "risk_voters: 3");
             }
         }
     }
@@ -504,9 +510,12 @@ fail_on:
         assert!(updated.contains("models:\n  default: openai/gpt-4.1\n"));
 
         let flow = "version: 1\nname: team\nextends: rio/base\nmodels: {}\n";
-        let updated_flow =
-            update_profile_models(flow, Some("openai/gpt-4.1"), Some("anthropic/claude-sonnet-4"))
-                .unwrap();
+        let updated_flow = update_profile_models(
+            flow,
+            Some("openai/gpt-4.1"),
+            Some("anthropic/claude-sonnet-4"),
+        )
+        .unwrap();
         assert!(updated_flow.contains("default: openai/gpt-4.1"));
         assert!(updated_flow.contains("verifier: anthropic/claude-sonnet-4"));
     }

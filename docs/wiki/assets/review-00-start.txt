@@ -8,7 +8,7 @@
                                                                                                                         
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   WHAT TO REVIEW                                                         │ PREFLIGHT · rio doctor                       
-▌ (•) branch vs base  vs merge base of origin/main ▾ 12 files +184 −41   │                                              
+▌ (•) branch vs base  vs merge base of origin/main 12 files +184 −41     │                                              
   ( ) working tree    tree + staged + untracked vs HEAD 3 files  +22 −5  │ web/  typescript · pnpm-lock.yaml            
   ( ) staged          index vs HEAD                       1 file  +4 −1  │  ✓ tsc 5.6                typecheck          
                                                                          │  ✓ eslint 9.12            lint               

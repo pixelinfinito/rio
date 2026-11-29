@@ -345,13 +345,13 @@ impl Palette {
         let bottom = (y0 + 24).min(rows.saturating_sub(3));
         if w < 40 || bottom < y0 + 6 {
             let active_keys = if self.editing
-            || matches!(self.listing().0.get(self.selected), Some(Item::Command(_)))
-        {
-            COPY_KEYS
-        } else {
-            KEYS
-        };
-        keybar(c, active_keys);
+                || matches!(self.listing().0.get(self.selected), Some(Item::Command(_)))
+            {
+                COPY_KEYS
+            } else {
+                KEYS
+            };
+            keybar(c, active_keys);
             return;
         }
         let inner = usize::from(w - 4);

@@ -272,10 +272,20 @@ impl Screen for RepoInit {
         };
 
         // Reviewer model row
-        clip(c, 2, y, right, &[heading("REVIEWER MODEL (models.default)")]);
+        clip(
+            c,
+            2,
+            y,
+            right,
+            &[heading("REVIEWER MODEL (models.default)")],
+        );
         y += 1;
         let rev_focus = current == RepoField::Reviewer;
-        let rev_bg = if rev_focus { Token::Raise } else { Token::Panel };
+        let rev_bg = if rev_focus {
+            Token::Raise
+        } else {
+            Token::Panel
+        };
         c.fill(y, 2, right, rev_bg);
         clip(
             c,
@@ -297,10 +307,20 @@ impl Screen for RepoInit {
         y += 2;
 
         // Verifier model row
-        clip(c, 2, y, right, &[heading("VERIFIER MODEL (models.verifier)")]);
+        clip(
+            c,
+            2,
+            y,
+            right,
+            &[heading("VERIFIER MODEL (models.verifier)")],
+        );
         y += 1;
         let ver_focus = current == RepoField::Verifier;
-        let ver_bg = if ver_focus { Token::Raise } else { Token::Panel };
+        let ver_bg = if ver_focus {
+            Token::Raise
+        } else {
+            Token::Panel
+        };
         c.fill(y, 2, right, ver_bg);
         clip(
             c,
@@ -338,7 +358,7 @@ impl Screen for RepoInit {
         y += 1;
 
         if !self.global {
-            if y + 1 <= end {
+            if y < end {
                 clip(c, 2, y, right, &[heading("POSTURE")]);
                 y += 1;
                 segments(c, 2, y, right, &POSTURES, self.posture);
@@ -359,7 +379,11 @@ impl Screen for RepoInit {
                     right,
                     &[
                         bold(checked, Token::Signal, bg),
-                        run(" also create starter REVIEW.md (team review guidance)", Token::Fg, bg),
+                        run(
+                            " also create starter REVIEW.md (team review guidance)",
+                            Token::Fg,
+                            bg,
+                        ),
                     ],
                 );
                 mark(c, y, focused);
@@ -381,16 +405,16 @@ impl Screen for RepoInit {
                     ],
                 );
             }
-        } else if let Some(problem) = &self.problem {
-            if y <= end {
-                clip(
-                    c,
-                    2,
-                    y,
-                    right,
-                    &[run(format!("✕ {problem}"), Token::Fail, Token::Bg)],
-                );
-            }
+        } else if let Some(problem) = &self.problem
+            && y <= end
+        {
+            clip(
+                c,
+                2,
+                y,
+                right,
+                &[run(format!("✕ {problem}"), Token::Fail, Token::Bg)],
+            );
         }
 
         let hy = hint_row(c);

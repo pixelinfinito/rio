@@ -97,7 +97,11 @@ impl ModelPickerOverlay {
         let q = self.query.value().trim().to_ascii_lowercase();
         if q.is_empty() {
             let mut all: Vec<&CatalogEntry> = self.catalog.iter().collect();
-            all.sort_by(|a, b| b.recommended.cmp(&a.recommended).then_with(|| a.id.cmp(&b.id)));
+            all.sort_by(|a, b| {
+                b.recommended
+                    .cmp(&a.recommended)
+                    .then_with(|| a.id.cmp(&b.id))
+            });
             return all;
         }
         let tokens: Vec<&str> = q.split_whitespace().collect();
@@ -194,9 +198,11 @@ impl ModelPickerOverlay {
         c.puts(
             x0 + 2,
             y0,
-            &[
-                bold(fit(&self.title, inner.saturating_sub(20)), Token::Fg, Token::Panel),
-            ],
+            &[bold(
+                fit(&self.title, inner.saturating_sub(20)),
+                Token::Fg,
+                Token::Panel,
+            )],
         );
         if let Some(sub) = &self.subtitle {
             c.put_right(
@@ -251,7 +257,11 @@ impl ModelPickerOverlay {
                 c.put(
                     x0 + 2,
                     list_y,
-                    &run("No catalog entries — type any provider/model ID and press ⏎", Token::Dim, Token::Panel),
+                    &run(
+                        "No catalog entries — type any provider/model ID and press ⏎",
+                        Token::Dim,
+                        Token::Panel,
+                    ),
                 );
             } else {
                 c.puts(
@@ -260,7 +270,14 @@ impl ModelPickerOverlay {
                     &[
                         run("No catalog match. Press ", Token::Dim, Token::Panel),
                         bold("⏎", Token::Signal, Token::Panel),
-                        run(format!(" to use custom route: {}", fit(raw, inner.saturating_sub(38))), Token::Fg, Token::Panel),
+                        run(
+                            format!(
+                                " to use custom route: {}",
+                                fit(raw, inner.saturating_sub(38))
+                            ),
+                            Token::Fg,
+                            Token::Panel,
+                        ),
                     ],
                 );
             }
@@ -284,7 +301,11 @@ impl ModelPickerOverlay {
                     &[
                         run(
                             marker,
-                            if entry.recommended { Token::Warn } else { Token::Faint },
+                            if entry.recommended {
+                                Token::Warn
+                            } else {
+                                Token::Faint
+                            },
                             bg,
                         ),
                         if active {
@@ -302,7 +323,11 @@ impl ModelPickerOverlay {
 
         // Footer row inside modal: warning or count
         let foot_y = y0 + box_h - 2;
-        c.put(x0, foot_y - 1, &run(hrule.as_str(), Token::Rule, Token::Panel));
+        c.put(
+            x0,
+            foot_y - 1,
+            &run(hrule.as_str(), Token::Rule, Token::Panel),
+        );
         if same_as_peer {
             c.put(
                 x0 + 2,
@@ -326,7 +351,11 @@ impl ModelPickerOverlay {
                     matches.len()
                 )
             };
-            c.put(x0 + 2, foot_y, &run(fit(&summary, inner), Token::Faint, Token::Panel));
+            c.put(
+                x0 + 2,
+                foot_y,
+                &run(fit(&summary, inner), Token::Faint, Token::Panel),
+            );
         }
 
         keybar(c, PICKER_KEYS);
@@ -428,13 +457,8 @@ mod tests {
 
     #[test]
     fn typing_filters_live_and_enter_selects() {
-        let mut picker = ModelPickerOverlay::new(
-            "Select reviewer model",
-            sample_catalog(),
-            "",
-            None,
-            None,
-        );
+        let mut picker =
+            ModelPickerOverlay::new("Select reviewer model", sample_catalog(), "", None, None);
         for ch in "sonnet".chars() {
             assert_eq!(
                 picker.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)),

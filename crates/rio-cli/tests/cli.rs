@@ -3337,7 +3337,10 @@ fn profile_init_scaffolds_valid_profile_and_refuses_silent_overwrite() {
         yaml.contains("default: openrouter/anthropic/claude-sonnet-4.6"),
         "{yaml}"
     );
-    assert!(yaml.contains("verifier: openrouter/openai/gpt-5.4"), "{yaml}");
+    assert!(
+        yaml.contains("verifier: openrouter/openai/gpt-5.4"),
+        "{yaml}"
+    );
 
     // Must pass `rio profile validate`.
     rio(root)
@@ -3347,12 +3350,7 @@ fn profile_init_scaffolds_valid_profile_and_refuses_silent_overwrite() {
 
     // Refuses silent overwrite without --force (exit 2).
     let refuse = rio(root)
-        .args([
-            "profile",
-            "init",
-            "--default-model",
-            "openai/gpt-5.4",
-        ])
+        .args(["profile", "init", "--default-model", "openai/gpt-5.4"])
         .assert()
         .code(2)
         .get_output()
@@ -3604,7 +3602,7 @@ fn cli_help_subcommands_have_descriptions() {
                     in_commands = false;
                     continue;
                 }
-                let parts: Vec<&str> = line.trim().split_whitespace().collect();
+                let parts: Vec<&str> = line.split_whitespace().collect();
                 assert!(
                     parts.len() >= 2,
                     "command in `rio {}` lacks description: {line:?}",

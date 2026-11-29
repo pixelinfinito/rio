@@ -109,30 +109,190 @@ struct CachedProviderCatalog {
 pub fn curated_models(provider: &CatalogProvider) -> Vec<CatalogModel> {
     match provider {
         CatalogProvider::OpenRouter => vec![
-            curated("openrouter/anthropic/claude-sonnet-4", "Claude Sonnet 4", "openrouter", Some(200_000), Some(3.0), Some(15.0), true),
-            curated("openrouter/anthropic/claude-opus-4", "Claude Opus 4", "openrouter", Some(200_000), Some(15.0), Some(75.0), true),
-            curated("openrouter/openai/gpt-4.1", "GPT-4.1", "openrouter", Some(1_047_576), Some(2.0), Some(8.0), true),
-            curated("openrouter/openai/gpt-4.1-mini", "GPT-4.1 Mini", "openrouter", Some(1_047_576), Some(0.4), Some(1.6), true),
-            curated("openrouter/openai/o3", "OpenAI o3", "openrouter", Some(200_000), Some(2.0), Some(8.0), false),
-            curated("openrouter/openai/o4-mini", "OpenAI o4-mini", "openrouter", Some(200_000), Some(1.1), Some(4.4), false),
-            curated("openrouter/google/gemini-2.5-pro", "Gemini 2.5 Pro", "openrouter", Some(1_048_576), Some(1.25), Some(10.0), true),
-            curated("openrouter/google/gemini-2.5-flash", "Gemini 2.5 Flash", "openrouter", Some(1_048_576), Some(0.15), Some(0.6), false),
-            curated("openrouter/deepseek/deepseek-r1", "DeepSeek R1", "openrouter", Some(163_840), Some(0.55), Some(2.19), false),
-            curated("openrouter/deepseek/deepseek-chat-v3-0324", "DeepSeek V3", "openrouter", Some(163_840), Some(0.27), Some(1.1), false),
+            curated(
+                "openrouter/anthropic/claude-sonnet-4",
+                "Claude Sonnet 4",
+                "openrouter",
+                Some(200_000),
+                Some(3.0),
+                Some(15.0),
+                true,
+            ),
+            curated(
+                "openrouter/anthropic/claude-opus-4",
+                "Claude Opus 4",
+                "openrouter",
+                Some(200_000),
+                Some(15.0),
+                Some(75.0),
+                true,
+            ),
+            curated(
+                "openrouter/openai/gpt-4.1",
+                "GPT-4.1",
+                "openrouter",
+                Some(1_047_576),
+                Some(2.0),
+                Some(8.0),
+                true,
+            ),
+            curated(
+                "openrouter/openai/gpt-4.1-mini",
+                "GPT-4.1 Mini",
+                "openrouter",
+                Some(1_047_576),
+                Some(0.4),
+                Some(1.6),
+                true,
+            ),
+            curated(
+                "openrouter/openai/o3",
+                "OpenAI o3",
+                "openrouter",
+                Some(200_000),
+                Some(2.0),
+                Some(8.0),
+                false,
+            ),
+            curated(
+                "openrouter/openai/o4-mini",
+                "OpenAI o4-mini",
+                "openrouter",
+                Some(200_000),
+                Some(1.1),
+                Some(4.4),
+                false,
+            ),
+            curated(
+                "openrouter/google/gemini-2.5-pro",
+                "Gemini 2.5 Pro",
+                "openrouter",
+                Some(1_048_576),
+                Some(1.25),
+                Some(10.0),
+                true,
+            ),
+            curated(
+                "openrouter/google/gemini-2.5-flash",
+                "Gemini 2.5 Flash",
+                "openrouter",
+                Some(1_048_576),
+                Some(0.15),
+                Some(0.6),
+                false,
+            ),
+            curated(
+                "openrouter/deepseek/deepseek-r1",
+                "DeepSeek R1",
+                "openrouter",
+                Some(163_840),
+                Some(0.55),
+                Some(2.19),
+                false,
+            ),
+            curated(
+                "openrouter/deepseek/deepseek-chat-v3-0324",
+                "DeepSeek V3",
+                "openrouter",
+                Some(163_840),
+                Some(0.27),
+                Some(1.1),
+                false,
+            ),
         ],
         CatalogProvider::OpenAi => vec![
-            curated("openai/gpt-4.1", "GPT-4.1", "openai", Some(1_047_576), Some(2.0), Some(8.0), true),
-            curated("openai/gpt-4.1-mini", "GPT-4.1 Mini", "openai", Some(1_047_576), Some(0.4), Some(1.6), true),
-            curated("openai/o3", "OpenAI o3", "openai", Some(200_000), Some(2.0), Some(8.0), true),
-            curated("openai/o4-mini", "OpenAI o4-mini", "openai", Some(200_000), Some(1.1), Some(4.4), false),
-            curated("openai/gpt-4o", "GPT-4o", "openai", Some(128_000), Some(2.5), Some(10.0), false),
-            curated("openai/gpt-4o-mini", "GPT-4o Mini", "openai", Some(128_000), Some(0.15), Some(0.6), false),
+            curated(
+                "openai/gpt-4.1",
+                "GPT-4.1",
+                "openai",
+                Some(1_047_576),
+                Some(2.0),
+                Some(8.0),
+                true,
+            ),
+            curated(
+                "openai/gpt-4.1-mini",
+                "GPT-4.1 Mini",
+                "openai",
+                Some(1_047_576),
+                Some(0.4),
+                Some(1.6),
+                true,
+            ),
+            curated(
+                "openai/o3",
+                "OpenAI o3",
+                "openai",
+                Some(200_000),
+                Some(2.0),
+                Some(8.0),
+                true,
+            ),
+            curated(
+                "openai/o4-mini",
+                "OpenAI o4-mini",
+                "openai",
+                Some(200_000),
+                Some(1.1),
+                Some(4.4),
+                false,
+            ),
+            curated(
+                "openai/gpt-4o",
+                "GPT-4o",
+                "openai",
+                Some(128_000),
+                Some(2.5),
+                Some(10.0),
+                false,
+            ),
+            curated(
+                "openai/gpt-4o-mini",
+                "GPT-4o Mini",
+                "openai",
+                Some(128_000),
+                Some(0.15),
+                Some(0.6),
+                false,
+            ),
         ],
         CatalogProvider::Anthropic => vec![
-            curated("anthropic/claude-sonnet-4-20250514", "Claude Sonnet 4", "anthropic", Some(200_000), Some(3.0), Some(15.0), true),
-            curated("anthropic/claude-opus-4-20250514", "Claude Opus 4", "anthropic", Some(200_000), Some(15.0), Some(75.0), true),
-            curated("anthropic/claude-3-7-sonnet-20250219", "Claude 3.7 Sonnet", "anthropic", Some(200_000), Some(3.0), Some(15.0), false),
-            curated("anthropic/claude-3-5-haiku-20241022", "Claude 3.5 Haiku", "anthropic", Some(200_000), Some(0.8), Some(4.0), true),
+            curated(
+                "anthropic/claude-sonnet-4-20250514",
+                "Claude Sonnet 4",
+                "anthropic",
+                Some(200_000),
+                Some(3.0),
+                Some(15.0),
+                true,
+            ),
+            curated(
+                "anthropic/claude-opus-4-20250514",
+                "Claude Opus 4",
+                "anthropic",
+                Some(200_000),
+                Some(15.0),
+                Some(75.0),
+                true,
+            ),
+            curated(
+                "anthropic/claude-3-7-sonnet-20250219",
+                "Claude 3.7 Sonnet",
+                "anthropic",
+                Some(200_000),
+                Some(3.0),
+                Some(15.0),
+                false,
+            ),
+            curated(
+                "anthropic/claude-3-5-haiku-20241022",
+                "Claude 3.5 Haiku",
+                "anthropic",
+                Some(200_000),
+                Some(0.8),
+                Some(4.0),
+                true,
+            ),
         ],
         CatalogProvider::Custom { .. } => Vec::new(),
     }
@@ -236,18 +396,16 @@ impl ModelCatalogService {
         let cache = self.read_cache();
         let now = now_unix();
 
-        if !force_refresh {
-            if let Some(entry) = cache.providers.get(&key) {
-                if now.saturating_sub(entry.fetched_at_unix) < CACHE_TTL_SECS
-                    && !entry.models.is_empty()
-                {
-                    return CatalogLoadResult {
-                        models: entry.models.clone(),
-                        source: CatalogSource::Cached,
-                        note: Some("cached catalog".into()),
-                    };
-                }
-            }
+        if !force_refresh
+            && let Some(entry) = cache.providers.get(&key)
+            && now.saturating_sub(entry.fetched_at_unix) < CACHE_TTL_SECS
+            && !entry.models.is_empty()
+        {
+            return CatalogLoadResult {
+                models: entry.models.clone(),
+                source: CatalogSource::Cached,
+                note: Some("cached catalog".into()),
+            };
         }
 
         match self.fetch_live(provider, api_key).await {
@@ -268,14 +426,14 @@ impl ModelCatalogService {
                 }
             }
             Ok(_) | Err(_) => {
-                if let Some(entry) = cache.providers.get(&key) {
-                    if !entry.models.is_empty() {
-                        return CatalogLoadResult {
-                            models: entry.models.clone(),
-                            source: CatalogSource::Cached,
-                            note: Some("offline · using cached catalog".into()),
-                        };
-                    }
+                if let Some(entry) = cache.providers.get(&key)
+                    && !entry.models.is_empty()
+                {
+                    return CatalogLoadResult {
+                        models: entry.models.clone(),
+                        source: CatalogSource::Cached,
+                        note: Some("offline · using cached catalog".into()),
+                    };
                 }
                 let fallback = curated_models(provider);
                 CatalogLoadResult {
@@ -317,11 +475,15 @@ impl ModelCatalogService {
                 let prefix = format!("custom-{slug}");
                 if protocol == "anthropic" {
                     let url = format!("{}/models", base_url.trim_end_matches('/'));
-                    let mut req = self.client.get(&url).header("anthropic-version", "2023-06-01");
+                    let mut req = self
+                        .client
+                        .get(&url)
+                        .header("anthropic-version", "2023-06-01");
                     if let Some(k) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
                         req = req.header("x-api-key", k);
                     }
-                    let body: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+                    let body: serde_json::Value =
+                        req.send().await?.error_for_status()?.json().await?;
                     Ok(parse_anthropic_models(&body, &prefix))
                 } else {
                     let url = format!("{}/models", base_url.trim_end_matches('/'));
@@ -329,7 +491,8 @@ impl ModelCatalogService {
                     if let Some(k) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
                         req = req.bearer_auth(k);
                     }
-                    let body: serde_json::Value = req.send().await?.error_for_status()?.json().await?;
+                    let body: serde_json::Value =
+                        req.send().await?.error_for_status()?.json().await?;
                     Ok(parse_openai_models(&body, &prefix, false))
                 }
             }
@@ -337,7 +500,10 @@ impl ModelCatalogService {
     }
 
     async fn fetch_openrouter(&self) -> Result<Vec<CatalogModel>> {
-        let url = format!("{}/api/v1/models", self.openrouter_base.trim_end_matches('/'));
+        let url = format!(
+            "{}/api/v1/models",
+            self.openrouter_base.trim_end_matches('/')
+        );
         let body: serde_json::Value = self
             .client
             .get(&url)
@@ -390,7 +556,11 @@ impl ModelCatalogService {
                 });
             }
         }
-        models.sort_by(|a, b| b.recommended.cmp(&a.recommended).then_with(|| a.id.cmp(&b.id)));
+        models.sort_by(|a, b| {
+            b.recommended
+                .cmp(&a.recommended)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         Ok(models)
     }
 
@@ -444,7 +614,8 @@ impl ModelCatalogService {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&self.cache_path, std::fs::Permissions::from_mode(0o600));
+            let _ =
+                std::fs::set_permissions(&self.cache_path, std::fs::Permissions::from_mode(0o600));
         }
         Ok(())
     }
@@ -509,7 +680,11 @@ fn parse_openai_models(
             });
         }
     }
-    models.sort_by(|a, b| b.recommended.cmp(&a.recommended).then_with(|| a.id.cmp(&b.id)));
+    models.sort_by(|a, b| {
+        b.recommended
+            .cmp(&a.recommended)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     models
 }
 
@@ -543,7 +718,11 @@ fn parse_anthropic_models(body: &serde_json::Value, prefix: &str) -> Vec<Catalog
             });
         }
     }
-    models.sort_by(|a, b| b.recommended.cmp(&a.recommended).then_with(|| a.id.cmp(&b.id)));
+    models.sort_by(|a, b| {
+        b.recommended
+            .cmp(&a.recommended)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     models
 }
 
@@ -559,7 +738,10 @@ pub fn filter_models<'a>(catalog: &'a [CatalogModel], query: &str) -> Vec<&'a Ca
         .filter_map(|m| {
             let id_l = m.id.to_ascii_lowercase();
             let name_l = m.display_name.to_ascii_lowercase();
-            if !tokens.iter().all(|t| id_l.contains(t) || name_l.contains(t)) {
+            if !tokens
+                .iter()
+                .all(|t| id_l.contains(t) || name_l.contains(t))
+            {
                 return None;
             }
             let mut score = if m.recommended { 20 } else { 0 };
@@ -594,7 +776,10 @@ pub fn prompt_model_searchable_with<R: io::BufRead, W: Write>(
         let shown: Vec<&CatalogModel> = matches.into_iter().take(10).collect();
         if !shown.is_empty() {
             if query.is_empty() {
-                writeln!(writer, "{label} — available models (type text to search, number to pick, or provider/model):")?;
+                writeln!(
+                    writer,
+                    "{label} — available models (type text to search, number to pick, or provider/model):"
+                )?;
             } else {
                 writeln!(writer, "{label} — matches for \"{query}\":")?;
             }
@@ -611,7 +796,10 @@ pub fn prompt_model_searchable_with<R: io::BufRead, W: Write>(
                 writeln!(writer, "  {:>2}. {}{rec}{ctx}{price}", idx + 1, m.id)?;
             }
         } else if !query.is_empty() {
-            writeln!(writer, "  No catalog matches for \"{query}\". Enter a provider/model ID or press Enter for default.")?;
+            writeln!(
+                writer,
+                "  No catalog matches for \"{query}\". Enter a provider/model ID or press Enter for default."
+            )?;
         }
         write!(writer, "{label} [{default}]: ")?;
         writer.flush()?;
@@ -621,17 +809,18 @@ pub fn prompt_model_searchable_with<R: io::BufRead, W: Write>(
         if read == 0 || answer.is_empty() {
             return Ok(default.to_owned());
         }
-        if let Ok(num) = answer.parse::<usize>() {
-            if num >= 1 && num <= shown.len() {
-                let picked = shown[num - 1].id.clone();
-                if other_model == Some(picked.as_str()) {
-                    writeln!(
-                        writer,
-                        "  Note: verifier matches reviewer ({picked}); single-voter presets (--preset quick) require an independent verifier."
-                    )?;
-                }
-                return Ok(picked);
+        if let Ok(num) = answer.parse::<usize>()
+            && num >= 1
+            && num <= shown.len()
+        {
+            let picked = shown[num - 1].id.clone();
+            if other_model == Some(picked.as_str()) {
+                writeln!(
+                    writer,
+                    "  Note: verifier matches reviewer ({picked}); single-voter presets (--preset quick) require an independent verifier."
+                )?;
             }
+            return Ok(picked);
         }
         if answer.contains('/') {
             ensure!(
@@ -692,12 +881,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let body = r#"{"data":[{"id":"anthropic/claude-sonnet-4","name":"Claude Sonnet 4","context_length":200000,"pricing":{"prompt":"0.000003","completion":"0.000015"}},{"id":"openai/gpt-4.1","name":"GPT-4.1","context_length":1047576,"pricing":{"prompt":"0.000002","completion":"0.000008"}}]}"#;
         let base = spawn_mock_json(body).await;
-        let svc = ModelCatalogService::with_bases(dir.path(), &base, "http://127.0.0.1:1", "http://127.0.0.1:1");
+        let svc = ModelCatalogService::with_bases(
+            dir.path(),
+            &base,
+            "http://127.0.0.1:1",
+            "http://127.0.0.1:1",
+        );
 
         let live = svc.load(&CatalogProvider::OpenRouter, None, false).await;
         assert_eq!(live.source, CatalogSource::Live);
         assert_eq!(live.models.len(), 2);
-        assert!(live.models.iter().any(|m| m.id == "openrouter/anthropic/claude-sonnet-4" && m.input_per_million == Some(3.0)));
+        assert!(
+            live.models
+                .iter()
+                .any(|m| m.id == "openrouter/anthropic/claude-sonnet-4"
+                    && m.input_per_million == Some(3.0))
+        );
 
         // Second load hits cache without touching network.
         let cached = svc.load(&CatalogProvider::OpenRouter, None, false).await;
@@ -713,17 +912,35 @@ mod tests {
     async fn openai_and_anthropic_cache_never_stores_api_key() {
         let dir = tempfile::tempdir().unwrap();
         let openai_body = r#"{"data":[{"id":"gpt-4.1"},{"id":"gpt-4o-realtime-preview"}]}"#;
-        let anthropic_body = r#"{"data":[{"id":"claude-sonnet-4-20250514","display_name":"Claude Sonnet 4"}]}"#;
+        let anthropic_body =
+            r#"{"data":[{"id":"claude-sonnet-4-20250514","display_name":"Claude Sonnet 4"}]}"#;
         let openai_base = spawn_mock_json(openai_body).await;
         let anthropic_base = spawn_mock_json(anthropic_body).await;
-        let svc = ModelCatalogService::with_bases(dir.path(), "http://127.0.0.1:1", &openai_base, &anthropic_base);
+        let svc = ModelCatalogService::with_bases(
+            dir.path(),
+            "http://127.0.0.1:1",
+            &openai_base,
+            &anthropic_base,
+        );
 
-        let oa = svc.load(&CatalogProvider::OpenAi, Some("sk-secret-openai-token"), false).await;
+        let oa = svc
+            .load(
+                &CatalogProvider::OpenAi,
+                Some("sk-secret-openai-token"),
+                false,
+            )
+            .await;
         assert_eq!(oa.source, CatalogSource::Live);
         assert_eq!(oa.models.len(), 1);
         assert_eq!(oa.models[0].id, "openai/gpt-4.1");
 
-        let an = svc.load(&CatalogProvider::Anthropic, Some("sk-ant-secret-token"), false).await;
+        let an = svc
+            .load(
+                &CatalogProvider::Anthropic,
+                Some("sk-ant-secret-token"),
+                false,
+            )
+            .await;
         assert_eq!(an.source, CatalogSource::Live);
         assert_eq!(an.models[0].id, "anthropic/claude-sonnet-4-20250514");
 

@@ -79,6 +79,8 @@ Deployment exposes its current step and resource changes. Demo data · actual Ri
 | --- | --- | --- |
 | `--endpoint` | Connect this endpoint instead of provisioning infrastructure. | `—` |
 | `--token-stdin` | Read the endpoint token from standard input; requires --endpoint. | `false` |
+| `--repo` | Initialize only this repository's `.rio/profiles/default.yaml` without touching global gateway config or probing `cf`/`docker`. | `false` |
+| `--global` | Open global gateway setup directly regardless of repository state. | `false` |
 | `--github-app` | Register the GitHub App after deployment. | `false` |
 | `--github-org` | Own the registered App under this organization. | `—` |
 | `--replace-private-key` | Read a downloaded GitHub App PEM and update its endpoint secret. | `—` |

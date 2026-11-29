@@ -319,8 +319,7 @@ impl TextInput {
 }
 
 pub fn sanitize_single_line(s: &str) -> String {
-    s.trim_matches(['\r', '\n'])
-        .replace(['\r', '\n'], "")
+    s.trim_matches(['\r', '\n']).replace(['\r', '\n'], "")
 }
 
 #[cfg(test)]

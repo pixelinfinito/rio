@@ -638,13 +638,11 @@ impl Screen for FindingsScreen {
             KeyCode::Char('x') => {
                 return Action::Push(Box::new(export::ExportScreen::new(self.data.clone())));
             }
-            KeyCode::Esc => {
-                if self.pane == Pane::Detail || self.pane == Pane::Filters {
-                    self.pane = Pane::List;
-                    return Action::Many(vec![]);
-                }
-                // From List pane, return Action::None so App pops back to StartScreen.
+            KeyCode::Esc if self.pane == Pane::Detail || self.pane == Pane::Filters => {
+                self.pane = Pane::List;
+                return Action::Many(vec![]);
             }
+            // From List pane, Esc falls through to Action::None so App pops back to StartScreen.
             _ => {}
         }
         Action::None
@@ -936,7 +934,11 @@ impl FindingsScreen {
                     x + 2,
                     6,
                     right,
-                    &[run("esc back to start · x export · q quit", Token::Faint, Token::Bg)],
+                    &[run(
+                        "esc back to start · x export · q quit",
+                        Token::Faint,
+                        Token::Bg,
+                    )],
                 );
             } else {
                 put_in(
@@ -956,7 +958,13 @@ impl FindingsScreen {
         let Some(f) = self.focused() else {
             if data.report.findings.is_empty() && data.report.risks.is_empty() {
                 let r = &data.report;
-                put_in(c, x, 2, right, &[bold("Review summary", Token::Fg, Token::Bg)]);
+                put_in(
+                    c,
+                    x,
+                    2,
+                    right,
+                    &[bold("Review summary", Token::Fg, Token::Bg)],
+                );
                 let passed = r
                     .checks
                     .iter()

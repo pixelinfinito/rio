@@ -1,2 +1,2 @@
 $ rio --version
-rio 0.3.0 x86_64-unknown-linux-gnu 9685e303906f
+rio 0.3.0 x86_64-unknown-linux-gnu 3428df35a0e6

@@ -112,6 +112,29 @@ Inspect the resolved base profile before overriding steps. Demo data · actual R
 | --- | --- | --- |
 | `<reference>` | Profile name or YAML path to validate; omit to validate the default profile. | `—` |
 | `--help` | Show command syntax and supported options. | `—` |
+### `rio profile init`
+
+| Argument | Meaning | Default / choices |
+| --- | --- | --- |
+| `--name` | Profile name to write under `.rio/profiles/<name>.yaml`. | `default` |
+| `--output` | Explicit output path for the generated profile YAML file. | `—` |
+| `--extends` | Base profile that the generated profile extends. | `rio/base` |
+| `--default-model` | Default model route for the generated profile. | `—` |
+| `--verifier-model` | Select the verifier model route. | `—` |
+| `--posture` | Optional review posture (`balanced`, `critical-only`, or `thorough`). | `—` |
+| `--force` | Overwrite the target profile file if it already exists. | `false` |
+| `--no-tui` | Use terminal prompts instead of the interactive model picker TUI. | `false` |
+| `--help` | Show command syntax and supported options. | `—` |
+### `rio profile models`
+
+| Argument | Meaning | Default / choices |
+| --- | --- | --- |
+| `--global` | Update the personal default profile in the user configuration directory instead of the repository profile. | `false` |
+| `--profile` | Select a named profile or explicit YAML path. | `—` |
+| `--default-model` | Default model route for the generated profile. | `—` |
+| `--verifier-model` | Select the verifier model route. | `—` |
+| `--no-tui` | Use terminal prompts instead of the interactive model picker TUI. | `false` |
+| `--help` | Show command syntax and supported options. | `—` |
 
 </details>
 
