@@ -1,0 +1,9 @@
+version: 1
+name: default
+extends: rio/openrouter
+models:
+  default: openrouter/moonshotai/kimi-k3.1-pro
+  verifier: openrouter/openai/gpt-6.2-sol
+  security: openrouter/moonshotai/kimi-k3.1-pro
+publish: auto
+posture: balanced
