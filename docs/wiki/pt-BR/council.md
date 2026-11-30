@@ -2,27 +2,38 @@
 
 ## Objetivo
 
-Solicitar avaliações independentes de achados ainda incertos após verificação, preservando o padrão de evidência.
+Solicitar avaliações independentes de múltiplos fornecedores para achados ainda incertos após a verificação, preservando padrões rigorosos de evidência.
 
 ## Pré-requisitos
 
-Endpoint hospedado, adesão explícita de fornecedores, rotas/chaves e limites configurados. O conselho envia evidências a cada fornecedor participante permitido. A implementação existe, mas as tarefas finais/de aceitação A/B ao vivo continuam pendentes; isso não demonstra melhoria de qualidade.
+- Endpoint hospedado, adesão explícita de fornecedores, rotas/chaves de modelos e orçamento configurados.
+- O conselho envia o pacote de evidências a cada fornecedor participante permitido.
+- **Nota de status:** o conselho está implementado, mas as tarefas finais de aceitação A/B ao vivo continuam pendentes; sua existência não comprova melhoria de qualidade.
 
 ## Passos
 
-Inspecione `rio profile show rio/security` ou `rio profile show rio/critical`. O conselho é habilitado nesses perfis e desativado em `rio/base`. A configuração oferece seleção de fornecedores; `--no-council` pula a etapa. Uma entrada não interativa usa `--council-vendor FORNECEDOR:FAMILIA:ROTA`, repetida para os membros. Por exemplo, uma rota compatível configurada pode usar `google:gemini:compat/google-ai-studio/MODEL` com modelo real.
+### 1. Inspecione perfis com conselho habilitado
 
-Tanto `council.vendors_allowed` no perfil quanto `COUNCIL_VENDORS` na implantação precisam permitir o fornecedor antes de preparar/enviar o pacote. Membros placeholder aparecem como não configurados, sem uso silencioso. Membros hospedados por você exigem runner com capacidade de modelo anunciada.
+Inspecione `rio profile show rio/security` ou `rio profile show rio/critical`. O conselho fica habilitado nesses perfis e desativado em `rio/base`.
+
+### 2. Habilite os fornecedores participantes
+
+- O `rio init` interativo oferece seleção de fornecedores; passe `--no-council` para pular a etapa.
+- Em configurações não interativas, repita `--council-vendor FORNECEDOR:FAMILIA:ROTA` para cada membro — por exemplo, `google:gemini:compat/google-ai-studio/MODEL` com um nome real de modelo.
+- **Lista dupla de permissão:** tanto `council.vendors_allowed` no perfil quanto `COUNCIL_VENDORS` na implantação precisam permitir o fornecedor antes que o pacote de evidências seja montado ou enviado.
+- Membros ainda marcados como placeholder aparecem como não configurados, nunca usados silenciosamente. Membros hospedados por você exigem um runner com capacidade de modelo anunciada.
 
 ## Resultados esperados
 
-Os gatilhos padrão incluem achados plausíveis graves, divergência entre verificadores, alto risco, execuções profundas e noturnas. Cinco papéis avaliam evidências idênticas independentemente, com até duas rodadas e dois experimentos; o mínimo padrão é três membros. Experimento que passa na base e falha na alteração pode reproduzir; proteção demonstrada pode refutar; casos restantes continuam plausíveis.
-
-Contagem de concordâncias e pesos aprendidos não promovem evidência. Relatórios mostram decisão/nível, papéis, experimentos, nota, estados parciais/excluídos e custo. Auditoria identifica fornecedores/rotas e hashes sem registrar o conteúdo dos pacotes. Outros controles incluem max_findings, timeout e substituições de membros; veja a referência gerada.
+- **Gatilhos e papéis:** os gatilhos padrão cobrem achados plausíveis de alta severidade, divergência entre verificadores, alto risco, execuções profundas e execuções noturnas. Cinco papéis avaliam evidências idênticas de forma independente, com até duas rodadas e dois experimentos (mínimo padrão: três membros).
+- **Regras de evidência:** um experimento que passa na base e falha na alteração pode reproduzir um achado; uma proteção demonstrada pode refutá-lo; casos não resolvidos permanecem `plausible`. Contagens de concordância e pesos aprendidos nunca promovem uma hipótese sem suporte.
+- **Relatórios e auditoria:** os relatórios mostram decisão/nível, papéis, experimentos, notas, estados parciais ou excluídos e custo. Registros de auditoria identificam fornecedores, rotas e hashes dos pacotes sem gravar o conteúdo. Outros controles (`max_findings`, `timeout`, substituições de membros) estão na [referência de módulos e schemas](modules.md).
 
 ## Solução de problemas
 
-Membros não configurados/excluídos/expirados precisam permanecer visíveis. Conselho parcial não é decisão unânime. Confira as duas listas de permissão, diversidade de famílias e limite restante. Ausência de capacidade de modelo no runner impede participação própria. Consulte a avaliação A/B registrada antes de alegar qualidade.
+- **Conselho parcial:** membros não configurados, excluídos ou expirados permanecem visíveis — um conselho parcial não é decisão unânime.
+- **Membros ignorados:** verifique ambas as listas de permissão (`council.vendors_allowed` e `COUNCIL_VENDORS`), diversidade de famílias de modelos, orçamento restante e (em membros próprios) capacidade de modelo do runner.
+- **Alegações de qualidade:** consulte o critério de aceitação A/B registrado antes de alegar melhoria de qualidade.
 
 ## Próximos passos
 

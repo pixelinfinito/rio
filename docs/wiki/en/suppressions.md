@@ -16,17 +16,24 @@ rio suppressions apply PROPOSAL_ID
 rio suppressions decline PROPOSAL_ID --note "keep reporting this rule"
 ```
 
-Choose apply **or** decline for an actual proposal ID. List accepts status `proposed`, `applied` or `declined`. By default, three matching dismissals in 90 days can produce a rule/directory proposal. A proposal alone suppresses nothing.
+Choose **apply** or **decline** for an actual proposal ID:
 
-Apply prints the entry/evidence and asks for confirmation. Only `y` proceeds; other answers leave the file/proposal unchanged and exit 1. `--yes` deliberately bypasses this prompt. If no default profile exists, Rio creates one extending `rio/base`. It writes and validates a temporary sibling before replacing the profile, so validation/write failure preserves the original bytes. Commit the policy change with your code.
+- **How proposals are generated:** by default, three matching dismissals within 90 days can generate a rule/directory suppression proposal. A proposal alone suppresses nothing until applied.
+- **Listing:** `rio suppressions list` accepts `--status` values `proposed`, `applied`, or `declined`.
+- **Applying safely:** `apply` prints the proposed entry and supporting evidence, then asks for confirmation (`y` proceeds; any other answer exits `1` without changes; `--yes` skips the prompt). If `.rio/profiles/default.yaml` does not exist yet, Rio creates one extending `rio/base`. Rio writes and validates a temporary sibling file before replacing the profile, so validation or write failures leave the original file byte-for-byte intact. Commit the updated profile with your code.
 
 ## Expected results
 
-Applied entries appear under `suppress`, and the endpoint marks the proposal applied. Declining prevents the same entry from being proposed again for 180 days. The TUI offers proposals through `S` and requires confirmation for application.
+- Applied entries are added under `suppress` in `.rio/profiles/default.yaml`, and the endpoint marks the proposal `applied`.
+- Declining prevents the same entry from being proposed again for 180 days.
+- Press `S` in the TUI to inspect proposals; applying from the TUI also requires confirmation.
 
 ## Troubleshooting
 
-Proposal IDs differ from finding IDs. Usage/configuration/validation failures generally exit 2; endpoint/repository/persistence failures exit 3. If local application succeeds but marking the proposal fails remotely, inspect both before retrying: remote failure does not prove the local file is unchanged. Suppression is a policy decision, not evidence that a defect was fixed.
+- **Proposal ID vs. finding ID:** proposal IDs are separate from finding IDs; get them from `rio suppressions list`.
+- **Exit codes:** usage, configuration, or validation failures generally exit `2`; endpoint, repository, or persistence failures exit `3`.
+- **Partial remote failure:** if writing `.rio/profiles/default.yaml` succeeds locally but marking the proposal on the endpoint fails, inspect both before retrying—a remote error does not mean the local file is unchanged.
+- **Policy vs. repair:** suppression is an explicit policy choice, not evidence that a defect was fixed.
 
 ## Next steps
 

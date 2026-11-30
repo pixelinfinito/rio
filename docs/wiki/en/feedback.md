@@ -16,19 +16,36 @@ rio findings --status dismissed --format json
 rio feedback 8c1e4a9b --dismiss intentional --note "documented behavior"
 ```
 
-Replace the example ID with a real displayed ID: at least eight characters, uniquely identifying a finding. Accepted reasons are `fixed`, `wrong`, `intentional`, `irrelevant`, `style`. Use `fixed` after repairing the problem, `wrong` when the diagnosis is incorrect, and explain intentional behavior in the note. The actor comes from `git config user.email` when available.
+Replace `8c1e4a9b` with a real displayed finding ID (at least eight characters uniquely identifying one finding). The actor comes from `git config user.email` when set.
 
-`--since-last` continues the branch's endpoint-owned lineage. `--reset-lineage` requires it and deliberately starts a new generation. Losing the local lineage cache does not reset rounds. The normalized origin URL and branch identify the lineage, so rebases preserve it. After the round cap, unresolved issues are summarized for reconsideration; report/failure policy still sees the findings.
+### Choose a dismissal reason
+
+| Reason | When to use | Remembered on unchanged code? |
+| --- | --- | --- |
+| `fixed` | After repairing the problem | No — if it returns, it is flagged as a regression |
+| `wrong` | When the diagnosis is incorrect | No — a recurrence references your earlier answer |
+| `intentional` | Documented/expected behavior (explain in `--note`) | Yes, while the enclosing symbol is unchanged |
+| `irrelevant` | Finding does not apply here | Yes, while the enclosing symbol is unchanged |
+| `style` | Stylistic preference | Yes, while the enclosing symbol is unchanged |
+
+### Follow branch lineages
+
+- `--since-last` continues the branch's endpoint-owned review lineage.
+- `--reset-lineage` (requires `--since-last`) deliberately starts a new lineage generation.
+- Losing the local lineage cache does not reset rounds; the normalized origin URL and branch name identify the lineage, so rebases preserve it.
+- After the round cap, unresolved issues are summarized for reconsideration while the report and failure policy still include them.
 
 ## Expected results
 
-Intentional/irrelevant/style dismissals are remembered while the enclosing symbol is unchanged. Wrong is not remembered; a recurrence references the earlier answer. A fixed finding that returns is a regression. `--show-remembered` lists remembered entries without changing policy.
-
-`rio findings` filters by status, rule or `--since` RFC3339 timestamp. TUI `F` opens history. Feedback exits 0 when recorded, 2 for invalid inputs or missing endpoint/token, and 3 for rejected/missing/ambiguous IDs. Ambiguity returns candidate identities.
+- Remembered dismissals (`intentional`, `irrelevant`, `style`) stay quiet while the enclosing symbol is unchanged; pass `--show-remembered` to list them without changing exit policy.
+- `rio findings` filters by status (`open`, `fixed`, `dismissed`), `--rule`, or `--since` (RFC3339 timestamp). Press `F` in the TUI to open finding history.
+- `rio feedback` exits `0` when recorded, `2` for invalid inputs or missing endpoint/token, and `3` for rejected, missing, or ambiguous IDs (ambiguity lists candidate identities).
 
 ## Troubleshooting
 
-A short or ambiguous ID must be expanded. An endpoint error does not justify changing local policy. In GitHub comments, `/rio dismiss ID REASON [note]` requires authorized collaborator/maintainer status and a finding from that PR's lineage.
+- **Short or ambiguous finding ID:** provide a longer prefix (at least 8 characters) until it uniquely matches one finding.
+- **Endpoint errors:** resolve connectivity or credentials rather than altering local review policy.
+- **GitHub PR comments:** `/rio dismiss ID REASON [note]` requires authorized collaborator/maintainer permissions and a finding belonging to that PR's lineage.
 
 ## Next steps
 

@@ -10,6 +10,8 @@ Um projeto e a política desejada. A política do repositório fica em `.rio/pro
 
 ## Passos
 
+### Inspecione perfis integrados e locais
+
 ```sh
 rio profile list
 rio profile show rio/base
@@ -17,7 +19,25 @@ rio profile show strict --raw
 rio profile validate
 ```
 
-O padrão é escolhido no repositório, depois no diretório pessoal e, por fim, em `rio/base`. Perfis nomeados são buscados no repositório/diretório pessoal/integrados; caminhos explícitos também funcionam. `rio review --profile strict` seleciona um perfil nomeado.
+A resolução padrão busca `.rio/profiles/default.yaml` (repositório), depois `profiles/default.yaml` pessoal e, por fim, `rio/base`. Perfis nomeados (`rio review --profile strict`) são buscados no repositório, no diretório pessoal e nos perfis integrados; caminhos explícitos de arquivo também funcionam.
+
+| Perfil integrado | Finalidade |
+| --- | --- |
+| `rio/base` | Verificações determinísticas locais e grafo de impacto; sem rotas de modelos; `publish: never` |
+| `rio/openrouter` | Revisão por IA hospedada com padrões do OpenRouter (revisor Anthropic Opus 5.5, verificador OpenAI GPT-6.1 Sol) |
+| `rio/security` | Catálogo de segurança thorough (`asvs-5.0`) e gatilhos do conselho habilitados (estenda com seus `models` e `budget`) |
+| `rio/critical` | Estende `rio/security` com limites maiores do conselho e falha nas categorias `defect` e `security` |
+| `rio/qa` | Habilita a etapa de QA no navegador (`rio/qa`) com limites de tokens e tempo de QA |
+
+### Crie ou atualize um perfil do repositório
+
+```sh
+rio profile init                                   # grava .rio/profiles/default.yaml (seletor interativo de modelos)
+rio profile init --default-model PROVEDOR/MODELO --verifier-model PROVEDOR/MODELO --no-tui
+rio profile models --default-model PROVEDOR/MODELO --verifier-model PROVEDOR/MODELO
+```
+
+`rio profile init` grava um perfil `version: 1` válido que estende `rio/base` (ou `--extends`) com os `models.default` e `models.verifier` escolhidos; recusa sobrescrever um arquivo existente (saída `2`) sem `--force`. `rio profile models` atualiza depois somente essas duas rotas de modelos, preservando `suppress`, `fail_on` e todo o resto; acrescente `--global` para atualizar o perfil padrão pessoal.
 
 ### Exija ferramentas essenciais
 
@@ -31,11 +51,11 @@ fail_on:
   required_checks: [typecheck, lint]
 ```
 
-Valide com `rio profile validate`. Ferramentas obrigatórias ausentes passam a afetar a política, em vez de serem apenas verificações opcionais ignoradas.
+Valide com `rio profile validate`. Ferramentas obrigatórias ausentes passam a falhar a política, em vez de serem apenas verificações opcionais ignoradas.
 
 ### Desative cobertura em um fluxo local pequeno
 
-Mapas são combinados, mas **listas substituem toda a lista herdada**. Este pipeline local completo mantém intencionalmente apenas prepare/checks/graph/report:
+Mapas são combinados entre `extends`, mas **listas substituem toda a lista herdada**. Este pipeline local completo mantém intencionalmente apenas `prepare`, `checks`, `graph` e `report`:
 
 ```yaml
 version: 1
@@ -57,19 +77,28 @@ steps:
     needs: [checks, graph]
 ```
 
-Para um perfil hospedado, parta das etapas resolvidas e preserve as etapas de modelos/verificação desejadas. Não copie somente checks supondo que as demais continuarão presentes.
+Para um perfil hospedado, parta da saída de `rio profile show` do perfil pai e preserve todas as etapas de modelos e verificação desejadas. Não copie somente `checks` supondo que as demais continuarão presentes.
 
 ## Resultados esperados
 
-`rio profile show` mostra a herança aplicada e as versões dos módulos fixadas. A validação retorna 0 quando válida e 2 com caminhos YAML nos erros. Ela pode avisar que etapas de modelos serão adiadas localmente sem rejeitar um perfil válido.
+`rio profile show` mostra a herança aplicada e as versões dos módulos fixadas. `rio profile validate` retorna `0` quando válido e `2` com caminhos YAML nos erros; pode avisar que etapas de modelos serão adiadas localmente sem rejeitar um perfil válido.
 
-`fail_on.incomplete: false` muda a política de saída por análise incompleta; `suppress` aceita caminho/regra/ID exato; `publish` controla never/ask/auto. A postura ajusta evidência/severidade/quantidade dos agentes: critical-only, balanced ou thorough. `max_defects` (10 em balanced) limita só os achados que o verificador deixou plausíveis: um achado provado ou reproduzido sempre aparece, um plausível que nenhum voto concluído apoiou é retido, e uma alteração revisada em partes ganha metade do limite a mais para cada parte após a primeira. [Limites](budgets.md) controla recursos; a [referência de módulos](modules.md) explica opções de etapas. Os campos gerados do schema documentam as chaves suportadas.
+Principais opções de política:
 
-`rio/prepare` aceita dois tipos de glob de caminho. `exclude` deixa os caminhos fora da alteração revisada, mas ferramentas e verificações ainda podem lê-los. `omit` os remove das duas árvores antes de tudo: não são enviados, compilados nem revisados e não contam para o limite de 1,5 GiB do snapshot. Omita só o que nenhuma verificação usa, como exportações grandes de design (`design/exports/**`); mantenha dependências vendorizadas que uma compilação offline lê.
+- **`fail_on.incomplete: false`** muda o código de saída para execuções incompletas sem ocultar o estado incompleto.
+- **`suppress`** aceita entradas por caminho, regra ou achado exato para excluir da política.
+- **`publish`** controla a publicação em PRs do GitHub: `never`, `ask` ou `auto`.
+- **`posture`** ajusta evidência, severidade e quantidade dos agentes: `critical-only`, `balanced` ou `thorough`.
+- **`max_defects`** (padrão `10` em `balanced`) limita somente os achados que o verificador deixou `plausible`: achados `static_proven` ou `reproduced` sempre aparecem, um achado `plausible` sem apoio de nenhum voto concluído é retido, e uma revisão em partes soma metade do limite para cada parte após a primeira.
+- **`rio/prepare` `exclude` vs. `omit`:** `exclude` deixa globs fora do diff revisado, mas ferramentas e verificações ainda podem lê-los; `omit` os remove das duas árvores antes de tudo, de modo que nunca são enviados, compilados nem contados no limite de 1,5 GiB do snapshot. Omita apenas arquivos que nenhuma verificação usa (por exemplo `design/exports/**`) e mantenha dependências vendorizadas necessárias a compilações offline.
+
+Veja [limites](budgets.md) para tetos de recursos e a [referência de módulos e schemas](modules.md) para todas as opções e chaves.
 
 ## Solução de problemas
 
-Módulos desconhecidos, ciclos em `extends` ou `needs` e opções inválidas impedem a validação. Listas substituem, mapas vazios preservam os valores do pai e caminhos relativos de pais são resolvidos a partir do arquivo que os declara. Examine o YAML resolvido antes de executar. Suprimir remove achados da política; não corrige o código.
+- **Erros de validação:** módulos desconhecidos, ciclos em `extends` ou `needs` e opções desconhecidas falham na validação com caminhos YAML.
+- **Etapas ausentes inesperadamente:** listas substituem listas herdadas, enquanto mapas vazios preservam valores do pai. Caminhos relativos em `extends` são resolvidos a partir do arquivo que os declara. Sempre inspecione `rio profile show` antes de executar.
+- **Supressões:** suprimir um achado o remove da política; não corrige o código subjacente.
 
 ## Próximos passos
 

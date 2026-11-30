@@ -2,17 +2,25 @@
 
 ## Objetivo
 
-Escolher a profundidade e limitar recursos sem tratar uma execução incompleta como resultado limpo.
+Escolher a profundidade da revisão e limitar tempo, tokens e agentes sem tratar uma execução incompleta como resultado limpo.
 
 ## Pré-requisitos
 
-Presets exigem endpoint online configurado. Inspecione o perfil resolvido e os preços do provedor antes de aumentar limites.
+Presets exigem endpoint online configurado. Inspecione o perfil resolvido (`rio profile show`) e os preços atuais do provedor antes de aumentar limites.
 
 ## Passos
 
-Use `rio review --preset standard` para revisão cotidiana equilibrada. Quick seleciona critical-only/fast; Standard, balanced/fast; Deep, thorough/deep. `--deep` é um atalho e conflita com `--preset`. Valores explícitos de evidência/quantidade do perfil mantêm prioridade.
+### 1. Escolha um preset de revisão
 
-Um perfil pode limitar tempo e tokens:
+| Comando | Postura | Modo de orçamento | Indicado para |
+| --- | --- | --- | --- |
+| `rio review --preset quick` | `critical-only` | `fast` | Checagens rápidas em edições pequenas |
+| `rio review --preset standard` | `balanced` | `fast` | Revisões cotidianas de branches e PRs |
+| `rio review --preset deep` *(ou `--deep`)* | `thorough` | `deep` | Alterações de maior risco que pedem análise profunda |
+
+`--deep` é um atalho para `--preset deep` e conflita com `--preset`. Valores explícitos de evidência ou quantidade definidos no perfil mantêm prioridade sobre os padrões do preset.
+
+### 2. Limite tempo, tokens e agentes no perfil
 
 ```yaml
 version: 1
@@ -26,19 +34,31 @@ budget:
     agents_max: 3
 ```
 
-Salve como perfil, execute `rio profile validate CAMINHO` e inspecione com `rio profile show CAMINHO`. O exemplo muda limites; não adiciona modelos. `verify_tokens` cobre os dois turnos de cada votante; `tokens` é o limite de toda a revisão. `budget.fast.qa`/`budget.deep.qa` controla tempo total/por célula/reexecução, tokens e bytes de evidências. `budget.prepare` (de 1 a 60 minutos, padrão `15m`) é o tempo que a revisão hospedada de um pull request pode levar sendo preparada antes de começar. A referência gerada lista os campos exatos.
+Salve como perfil, execute `rio profile validate CAMINHO` e inspecione com `rio profile show CAMINHO`. Este exemplo altera limites; não adiciona modelos de provedores.
+
+Principais campos de orçamento (veja a [referência de módulos e schemas](modules.md) para todos os campos):
+
+- **`tokens`** — teto total de tokens da revisão somando agentes e votantes.
+- **`verify_tokens`** — cota combinada de cada votante nos dois turnos de verificação.
+- **`wall_time`** — tempo limite total de relógio para a revisão.
+- **`agents_max`** — máximo de agentes executados na revisão.
+- **`budget.prepare`** — tempo que uma revisão hospedada de pull request pode levar sendo preparada antes de começar (`1m` a `60m`, padrão `15m`).
+- **`budget.fast.qa` / `budget.deep.qa`** — limites aninhados para tempo total de QA, por célula, reexecução, tokens e bytes de evidências.
 
 ## Resultados esperados
 
-Relatórios expõem uso, leituras/gravações de cache, origem dos preços e trabalho incompleto. Custo ausente não significa custo zero. Limites são tetos, não estimativas. O schema não possui `cost_usd` no orçamento; controle tempo/tokens/agentes e acompanhe o custo medido.
-
-`rio/openrouter` permite 12.000.000 de tokens e 40 minutos por revisão nos dois modos, dimensionados para uma alteração grande revisada em oito partes; a maioria das revisões usa bem menos, mas as maiores podem passar de meia hora. Seu verificador é um modelo diferente do revisor, então um voto examina cada risco (`verify.risk_voters: 1`); um perfil filho restaura o painel completo com `risk_voters: 3`, necessário quando um só modelo faz as duas coisas.
-
-O perfil QA usa 500.000 tokens de revisão e 60.000 por votante em fast; deep usa 1.000.000 e 120.000. Capturas consomem tokens de visão. Padrões gerais e substituições explícitas podem diferir; consulte `profile show` na versão instalada.
+- Relatórios expõem uso de tokens, leituras/gravações de cache, origem dos preços e trabalho incompleto. Custo ausente **não** significa custo zero.
+- Orçamentos são tetos máximos, não gasto esperado. O schema não possui `cost_usd`: controle tempo, tokens e agentes, e acompanhe o custo medido nos relatórios.
+- **Padrões de `rio/openrouter`:** permite `12.000.000` de tokens e `40m` por revisão nos dois modos para comportar alterações grandes revisadas em até oito partes (a maioria das revisões usa bem menos, mas as maiores podem passar de meia hora). Como seu verificador é um modelo diferente do revisor, um voto examina cada risco (`verify.risk_voters: 1`); restaure o painel completo com `risk_voters: 3` em um perfil filho (necessário quando um só modelo faz ambos).
+- **Padrões de `rio/qa`:** `500.000` tokens de revisão e `60.000` por votante no modo `fast`; `1.000.000` e `120.000` no modo `deep`. Capturas de tela consomem tokens de visão. Consulte sempre `rio profile show` na versão instalada.
 
 ## Solução de problemas
 
-Se o limite acabar, confira etapas/células canceladas antes de aumentá-lo. Pausar a fila local de QA não pausa o relógio. Chamadas falhas com uso desconhecido podem manter reservas. Hipóteses reaproveitadas continuam sendo verificadas; desativar seu cache não desativa todos os caches. O conselho acrescenta membros/rodadas/experimentos com limites próprios.
+- **Orçamento esgotado:** confira quais etapas ou células foram canceladas antes de aumentar os limites.
+- **Pausa local de QA:** pausar a fila local de QA não pausa o relógio do orçamento.
+- **Chamadas falhas de provedor:** chamadas com uso desconhecido podem manter reservas de tokens.
+- **Cache de agentes:** hipóteses reaproveitadas continuam sendo verificadas; desativar o cache de hipóteses não desativa todos os caches.
+- **Conselho:** membros, rodadas e experimentos do conselho executam sob limites próprios.
 
 ## Próximos passos
 

@@ -8,30 +8,49 @@ Adicionar revisão por modelos e verificação independente usando infraestrutur
 
 ## Pré-requisitos
 
-Para um endpoint existente: URL e token de API. Para nova implantação: Rio, CLI `cf` da Cloudflare com autenticação (ou `CLOUDFLARE_API_TOKEN`), serviços Workers/D1/R2/Queues/Containers elegíveis e chave de provedor de modelos. Sandbox exige Docker ativo para copiar a imagem pareada ao seu registro. Implantar com runner próprio não exige Docker na máquina de implantação, mas exige no host do runner. Recursos e chamadas podem gerar custos.
+- **Para conectar a um endpoint existente:** URL do endpoint e token de API.
+- **Para implantar seu próprio endpoint:** Rio, CLI `cf` da Cloudflare autenticado (ou `CLOUDFLARE_API_TOKEN`), serviços elegíveis de Cloudflare Workers, D1, R2, Queues e Containers, e chave de API de um provedor de modelos.
+- **Requisitos de Docker por runner:** a implantação com Cloudflare Sandbox exige Docker rodando na máquina de implantação para copiar a imagem pareada ao seu registro. A implantação com runner próprio não exige Docker na máquina de implantação, mas exige no host do runner.
+- Recursos da Cloudflare e chamadas de modelos podem gerar custos nas suas contas.
 
 ## Passos
 
 ### Conecte ao endpoint da equipe
 
-Execute `rio init --endpoint https://SEU-ENDPOINT --token-stdin`, fornecendo o token pela entrada padrão de um gerenciador de segredos. Não coloque o token na URL nem nos argumentos do shell. Depois execute `rio doctor`.
+Forneça o token pela entrada padrão do seu gerenciador de segredos — nunca coloque o token na URL nem nos argumentos do shell:
 
-### Implante seu endpoint
+```sh
+rio init --endpoint https://SEU-ENDPOINT --token-stdin
+rio doctor
+```
+
+### Implante seu próprio endpoint
 
 ```sh
 cf auth login
-# Forneça OPENROUTER_API_KEY pelo ambiente privado.
+# Forneça OPENROUTER_API_KEY (ou outra chave de provedor) pelo ambiente privado.
 rio init
 rio review --profile rio/openrouter --preset standard
 ```
 
-A configuração seleciona conta, nome, runner e provedor; depois cria Worker, Workflows, D1, R2, fila, AI Gateway e Sandbox opcional. O Worker é embutido: não exige checkout/npm/compilação Wrangler. `--no-tui` usa perguntas no terminal.
+- `rio init` permite escolher conta, prefixo dos recursos, runner e provedor de modelos, provisionando Worker, Workflows, D1, R2, fila, AI Gateway e Sandbox opcional.
+- O bundle do Worker vem embutido no Rio: não exige checkout, `npm` nem compilação com Wrangler. Use `--no-tui` para perguntas no terminal.
+- Inspecione o plano offline sem alterações com `rio deploy --dry-run`.
+- Para um runner Docker operado por você, passe `rio init --runner self-hosted --account ACCOUNT_ID`.
 
-Use `rio deploy --dry-run` para inspecionar o plano offline sem alterações. `rio init --runner self-hosted --account ACCOUNT_ID` seleciona um runner Docker operado por você. Configure o host pareado de `rio-runner` com endpoint e segredo próprio do runner; a [referência de implantação](../../cloudflare.md#self-hosted-runner) contém o contrato exato de execução. Mantenha versões pareadas de runner, CLI e Worker.
+### Escolha os modelos de revisão e verificação
+
+Durante a configuração, o Rio pergunta quais modelos revisam e verificam:
+
+- Na interface interativa, ajuste os campos `reviews` e `verifies` abaixo do provedor (`--no-tui` pergunta por ambos). Cada um começa no padrão do provedor e aceita a sintaxe de rota dos perfis (`PROVEDOR/MODELO`).
+- Em configurações por script, passe `--default-model` e `--verifier-model`.
+- A configuração grava essas rotas no perfil padrão que cria e não sobrescreve um perfil existente sem confirmação. Mude as rotas depois com `rio profile models` (atualiza apenas `models.default` e `models.verifier`; acrescente `--global` para o perfil padrão pessoal).
+- Dentro de um repositório Git em que um gateway global já está configurado, `rio init` assume por padrão a configuração do repositório (`.rio/profiles/default.yaml`). Passe `--repo` para inicializar somente o repositório (sem sondar `cf` nem `docker`) ou `--global` para abrir direto a configuração do gateway.
+- `rio/base` não define modelos, então implantar o endpoint sozinho não transforma `rio/base` em perfil de IA. Veja [provedores](providers.md) para rotas personalizadas.
 
 ### Inicie um runner próprio
 
-Em um host Linux confiável com Docker, obtenha o código da versão correspondente do Rio e forneça `RIO_RUNNER_SECRET` (o `RUNNER_SECRET` do endpoint) pelo ambiente privado. A tag `local` abaixo identifica a imagem compilada desse código; não é uma versão distribuída. Execute:
+Em um host Linux confiável com Docker, obtenha o código da versão correspondente do Rio e forneça `RIO_RUNNER_SECRET` (o `RUNNER_SECRET` do endpoint) pelo ambiente privado. A tag `local` abaixo identifica a imagem compilada desse código; não é uma versão distribuída:
 
 ```sh
 docker build -f worker/Dockerfile -t rio-runner:local .
@@ -39,17 +58,20 @@ RIO_ENDPOINT_URL=https://rio.YOUR-SUBDOMAIN.workers.dev \
   cargo run --locked -p rio-runner -- serve --image rio-runner:local
 ```
 
-Mantenha o processo de consulta ativo com seu gerenciador de serviços. Não monte o socket Docker, workspace do host ou credenciais nos contêineres de análise. O host Docker é confiável; dedique-o à execução de código de projetos não confiáveis.
+Mantenha esse processo de consulta ativo no seu gerenciador de serviços e mantenha versões pareadas de runner, CLI e Worker. Veja a [referência de runner próprio](../../cloudflare.md#self-hosted-runner) para o contrato exato de execução. Não monte o socket Docker, o workspace do host nem credenciais nos contêineres de análise; dedique o host Docker à execução de código de projetos não confiáveis.
 
 ## Resultados esperados
 
-As escolhas ficam em `[deployment]` no `config.toml` pessoal; credenciais usam o chaveiro do sistema por padrão. `--credential-store file` seleciona explicitamente arquivos privados para servidores sem interface. `--from CONFIG` reutiliza escolhas; `rio deploy` atualiza/reutiliza recursos e retoma etapas interrompidas. Identificadores de conta/recursos não vão para o projeto.
+- As escolhas ficam em `[deployment]` no `config.toml` do usuário; identificadores de conta e recursos nunca são gravados no repositório do projeto.
+- As credenciais usam o chaveiro do sistema por padrão. Em servidores sem interface, passe `--credential-store file` para selecionar explicitamente arquivos privados.
+- Use `--from CONFIG` para reutilizar escolhas e `rio deploy` para atualizar/reutilizar recursos ou retomar etapas interrompidas.
 
 ## Solução de problemas
 
-Confira perfil/conta do cf e serviços habilitados. Erros de Docker no Sandbox podem ser de transferência de imagem; runner próprio tem requisitos diferentes. Um chaveiro bloqueado exige desbloqueio ou escolha explícita de arquivos. Rotacione chaves pelo ambiente/arquivo privado e implante novamente. `--secrets-file` contém JSON privado, não um arquivo versionado do projeto.
-
-A configuração pergunta quais modelos revisam e verificam: o formulário tem os campos `reviews` e `verifies` abaixo do provedor, e `--no-tui` pergunta pelo modelo que revisa e pelo que verifica. Cada um começa no padrão do provedor e aceita uma rota como os perfis a escrevem (`PROVEDOR/MODELO`). Na configuração por script, `--default-model` e `--verifier-model` os escolhem. A escolha é gravada quando o perfil padrão pessoal é criado; um `profiles/default.yaml` existente nunca é sobrescrito, então edite seus `models` para mudá-los depois. O perfil base não define modelos: implantar o endpoint não transforma todo perfil em perfil de IA. [Provedores](providers.md) explica rotas personalizadas.
+- **Erros da Cloudflare:** confira o perfil/conta do `cf` e os serviços Workers, D1, R2, Queues e Containers habilitados.
+- **Erros de Docker no Sandbox:** verifique se o Docker está rodando localmente para a transferência da imagem; runner próprio não exige Docker na máquina de implantação.
+- **Chaveiro bloqueado ou indisponível:** desbloqueie o chaveiro do sistema ou escolha explicitamente `--credential-store file`.
+- **Rotacionar chaves de provedores:** atualize o ambiente privado ou o `--secrets-file` (JSON privado — nunca versione no repositório) e execute `rio deploy` novamente.
 
 ## Próximos passos
 

@@ -10,6 +10,8 @@ A project and a desired policy. Repository policy belongs in `.rio/profiles/defa
 
 ## Steps
 
+### Inspect built-in and local profiles
+
 ```sh
 rio profile list
 rio profile show rio/base
@@ -17,7 +19,25 @@ rio profile show strict --raw
 rio profile validate
 ```
 
-Defaults resolve from repository, then personal default, then `rio/base`. Named profiles search repository/personal/built-in locations; explicit paths work too. `rio review --profile strict` selects a named profile.
+Default resolution searches `.rio/profiles/default.yaml` (repository), then personal `profiles/default.yaml`, and finally `rio/base`. Named profiles (`rio review --profile strict`) search the repository, personal config directory, and built-ins; explicit file paths also work.
+
+| Built-in profile | Purpose |
+| --- | --- |
+| `rio/base` | Local deterministic checks and impact graph; no model routes; `publish: never` |
+| `rio/openrouter` | Hosted AI review with OpenRouter defaults (Anthropic Opus 5.5 reviewer, OpenAI GPT-6.1 Sol verifier) |
+| `rio/security` | Thorough security catalog (`asvs-5.0`) and council triggers enabled (extend with your `models` and `budget`) |
+| `rio/critical` | Extends `rio/security` with higher council caps and fails on both `defect` and `security` categories |
+| `rio/qa` | Enables the browser QA step (`rio/qa`) with QA token and wall-time budgets |
+
+### Create or update a repository profile
+
+```sh
+rio profile init                                   # write .rio/profiles/default.yaml (interactive model picker)
+rio profile init --default-model PROVIDER/MODEL --verifier-model PROVIDER/MODEL --no-tui
+rio profile models --default-model PROVIDER/MODEL --verifier-model PROVIDER/MODEL
+```
+
+`rio profile init` writes a valid `version: 1` profile extending `rio/base` (or `--extends`) with your chosen `models.default` and `models.verifier`; it refuses to overwrite an existing file (exit `2`) unless you pass `--force`. `rio profile models` later updates only those two model routes, preserving `suppress`, `fail_on`, and everything else; add `--global` to update your personal default profile instead.
 
 ### Require essential tools
 
@@ -31,11 +51,11 @@ fail_on:
   required_checks: [typecheck, lint]
 ```
 
-Validate it with `rio profile validate`. Missing required tools now affect policy rather than being optional skips.
+Validate it with `rio profile validate`. Missing required tools now fail policy rather than being optional skips.
 
 ### Disable coverage for a small local workflow
 
-Mappings merge, but **lists replace the inherited list**. This complete local pipeline intentionally keeps only prepare/checks/graph/report:
+Mappings merge across `extends`, but **lists replace the inherited list**. This complete local pipeline intentionally keeps only `prepare`, `checks`, `graph`, and `report`:
 
 ```yaml
 version: 1
@@ -57,19 +77,28 @@ steps:
     needs: [checks, graph]
 ```
 
-For a hosted profile, start from its resolved steps and preserve the model/verification steps you want. Never paste only the modified checks step and assume the others remain.
+For a hosted profile, start from `rio profile show` on its parent and keep every model and verification step you want. Never paste only the modified `checks` step and assume the others remain.
 
 ## Expected results
 
-`rio profile show` displays inheritance applied and module versions pinned. Validation exits 0 when valid, 2 on errors with YAML paths. It can warn that model steps will be deferred locally without rejecting a valid profile.
+`rio profile show` displays resolved inheritance and pinned module versions. `rio profile validate` exits `0` when valid and `2` with YAML paths on errors; it may warn that model steps will be deferred locally without rejecting a valid profile.
 
-`fail_on.incomplete: false` changes incomplete-analysis exit policy; `suppress` accepts path/rule/exact-finding entries; `publish` controls never/ask/auto. Posture changes agent evidence/severity/caps: critical-only, balanced or thorough. `max_defects` (10 under balanced) caps only findings the verifier left plausible: a proved or reproduced finding is always shown, a plausible one no completed vote supported is held back, and a change reviewed in parts gets half the cap again for each part after the first. [Budgets](budgets.md) limits resources; [module reference](modules.md) explains step options. Generated schema fields below/reference cover supported keys.
+Key policy settings:
 
-`rio/prepare` takes two kinds of path globs. `exclude` keeps matching paths out of the reviewed change, but tools and checks can still read them. `omit` removes them from both trees before anything else: they are not uploaded, built or reviewed, and do not count toward the 1.5 GiB snapshot limit. Omit only what no check needs, such as large design exports (`design/exports/**`); keep vendored dependencies an offline build reads.
+- **`fail_on.incomplete: false`** changes exit policy for incomplete runs without hiding incomplete status.
+- **`suppress`** accepts path, rule, or exact-finding entries to exclude from policy.
+- **`publish`** controls GitHub PR publication: `never`, `ask`, or `auto`.
+- **`posture`** adjusts agent evidence, severity, and caps: `critical-only`, `balanced`, or `thorough`.
+- **`max_defects`** (default `10` under `balanced`) caps only findings the verifier left `plausible`: a `static_proven` or `reproduced` finding is always shown, a `plausible` finding with no supporting completed vote is held back, and a multi-part review adds half the cap for each part after the first.
+- **`rio/prepare` `exclude` vs. `omit`:** `exclude` keeps matching globs out of the reviewed diff while tools and checks can still read them; `omit` removes them from both trees before anything else so they are never uploaded, built, or counted toward the 1.5 GiB snapshot limit. Omit only files no check needs (for example `design/exports/**`), and keep vendored dependencies required by offline builds.
+
+See [budgets](budgets.md) for resource limits and the [module and schema reference](modules.md) for every step option and key.
 
 ## Troubleshooting
 
-Unknown modules, cycles in `extends` or `needs`, and unknown options fail validation. Lists replace, empty maps retain parent values, relative parent paths resolve from the declaring file. Inspect resolved YAML before running. Suppression removes findings from policy; it is not a repair of the code.
+- **Validation errors:** unknown modules, cycles in `extends` or `needs`, and unknown options fail validation with YAML paths.
+- **Unexpected missing steps:** lists replace inherited lists, while empty maps retain parent values. Relative `extends` paths resolve from the declaring file. Always inspect `rio profile show` before running.
+- **Suppressions:** suppressing a finding excludes it from policy; it does not fix the underlying code.
 
 ## Next steps
 

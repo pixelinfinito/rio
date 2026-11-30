@@ -2,17 +2,25 @@
 
 ## Outcome
 
-Choose review depth and cap resource use without treating an incomplete run as a clean one.
+Choose review depth and cap time, token, and agent usage without treating an incomplete run as a clean one.
 
 ## Prerequisites
 
-Presets require a configured online endpoint. Inspect the resolved profile and current provider pricing before increasing limits.
+Presets require a configured online endpoint. Inspect the resolved profile (`rio profile show`) and current provider pricing before raising limits.
 
 ## Steps
 
-Use `rio review --preset standard` for balanced everyday review. Quick selects critical-only/fast; Standard balanced/fast; Deep thorough/deep. `--deep` is a shorthand and conflicts with `--preset`. Explicit profile evidence/cap values retain precedence.
+### 1. Pick a review preset
 
-A profile can bound time and tokens:
+| Command | Posture | Budget mode | Best for |
+| --- | --- | --- | --- |
+| `rio review --preset quick` | `critical-only` | `fast` | Fast sanity checks on small edits |
+| `rio review --preset standard` | `balanced` | `fast` | Everyday branch and PR reviews |
+| `rio review --preset deep` *(or `--deep`)* | `thorough` | `deep` | High-risk changes needing deeper review |
+
+`--deep` is a shorthand for `--preset deep` and conflicts with `--preset`. Explicit evidence or cap values in your profile take precedence over preset defaults.
+
+### 2. Bound time, tokens, and agents in a profile
 
 ```yaml
 version: 1
@@ -26,19 +34,31 @@ budget:
     agents_max: 3
 ```
 
-Save as a profile, run `rio profile validate PATH`, and inspect it with `rio profile show PATH`. This example changes limits; it does not add provider models. `verify_tokens` is a voter's whole two-turn allowance; `tokens` is review-wide. Nested `budget.fast.qa`/`budget.deep.qa` controls QA wall/cell/replay time, tokens and evidence bytes. `budget.prepare` (1 to 60 minutes, default `15m`) is the time a hosted pull request review may spend being prepared before it starts. The generated schema reference lists exact fields.
+Save as a profile, run `rio profile validate PATH`, and inspect it with `rio profile show PATH`. This example changes limits; it does not add provider models.
+
+Key budget fields (see the [module and schema reference](modules.md) for all fields):
+
+- **`tokens`** — review-wide token ceiling across all agents and voters.
+- **`verify_tokens`** — each voter's combined allowance across its two verification turns.
+- **`wall_time`** — overall wall-clock backstop for the review.
+- **`agents_max`** — maximum agents running in the review.
+- **`budget.prepare`** — time a hosted pull request review may spend preparing before starting (`1m` to `60m`, default `15m`).
+- **`budget.fast.qa` / `budget.deep.qa`** — nested limits for QA wall time, cell wall time, replay time, tokens, and evidence bytes.
 
 ## Expected results
 
-Reports expose usage, cache reads/writes, price provenance and incomplete work. Missing cost data does not mean zero cost. These limits are ceilings, not expected spend. The schema has no `cost_usd` budget field; control time/tokens/agents and inspect measured cost.
-
-`rio/openrouter` allows 12,000,000 tokens and 40 minutes per review in both modes, sized for a large change reviewed in eight parts; most reviews use far less, but the largest can take over half an hour. Its verifier is a different model from its reviewer, so one vote examines each risk (`verify.risk_voters: 1`); a child profile restores the full panel with `risk_voters: 3`, and needs it when one model does both.
-
-Built-in QA sets fast review tokens to 500,000 and per-voter tokens to 60,000; deep uses 1,000,000 and 120,000. Screenshots consume vision tokens. General resolved defaults and explicit profile overrides can differ; use `profile show` for your installed version.
+- Reports expose token usage, cache reads/writes, price provenance, and incomplete work. Missing cost data does **not** mean zero cost.
+- Budgets are upper ceilings, not expected spend. The schema has no `cost_usd` field: bound time, tokens, and agents, then inspect measured cost in reports.
+- **`rio/openrouter` defaults:** allows `12,000,000` tokens and `40m` per review in both modes to accommodate large changes reviewed in up to eight parts (most reviews use far less, though the largest can run past half an hour). Because its verifier is a different model from its reviewer, one vote examines each risk (`verify.risk_voters: 1`); restore the full panel with `risk_voters: 3` in a child profile (required when one model does both).
+- **`rio/qa` defaults:** `500,000` review tokens and `60,000` per voter in `fast` mode; `1,000,000` and `120,000` in `deep` mode. Screenshots consume vision tokens. Always check `rio profile show` for your installed version.
 
 ## Troubleshooting
 
-If a budget expires, inspect which steps/cells were cancelled before raising it. Local QA queue pause does not pause the clock. Failed calls with unknown usage can retain reservations. Replayed agent hypotheses are still verified; disabling their cache does not disable all caches. Council adds members/rounds/experiments under separate limits.
+- **Budget expired:** inspect which steps or cells were cancelled before raising limits.
+- **Local QA pause:** pausing the local QA queue does not pause the budget clock.
+- **Failed provider calls:** calls with unknown usage may retain token reservations.
+- **Agent cache:** replayed agent hypotheses are still verified; disabling agent hypothesis caching does not disable all caches.
+- **Council:** council members, rounds, and experiments run under separate council limits.
 
 ## Next steps
 
