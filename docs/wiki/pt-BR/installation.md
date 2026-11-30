@@ -25,13 +25,12 @@ Para usar os exemplos com `sh install.sh` abaixo, salve uma cópia local do scri
 ### Windows (PowerShell 5.1 ou 7)
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1 -OutFile install.ps1
-Get-Content install.ps1
-.\install.ps1
-rio --version
+Invoke-RestMethod -UseBasicParsing -ErrorAction Stop https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1 | ForEach-Object { & ([scriptblock]::Create($_)) }
 ```
 
-O instalador do Windows usa `%LOCALAPPDATA%\Programs\rio\bin` por padrão e adiciona esse diretório ao `PATH` do usuário (abra um novo terminal em seguida). Passe `-NoModifyPath` para evitar alterar o `PATH`.
+O instalador mostra a versão instalada e adiciona `%LOCALAPPDATA%\Programs\rio\bin` ao `PATH` do usuário. Abra um novo terminal para executar `rio`.
+
+Salve uma cópia local para usar opções como `-NoModifyPath` ou executar `.\install.ps1 -Uninstall`. [Baixar install.ps1](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1)
 
 ### Fixe uma versão, mude o diretório ou use um espelho
 

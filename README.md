@@ -57,13 +57,10 @@ The installer prints the installed version and places `rio` in `~/.local/bin`. A
 **Windows (PowerShell 5.1 or 7):**
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1 -OutFile install.ps1
-Get-Content install.ps1   # inspect the installer before running
-.\install.ps1
-rio --version
+Invoke-RestMethod -UseBasicParsing -ErrorAction Stop https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1 | ForEach-Object { & ([scriptblock]::Create($_)) }
 ```
 
-Windows installs to `%LOCALAPPDATA%\Programs\rio\bin` and adds it to your user `PATH` (open a new terminal afterward; pass `-NoModifyPath` to skip modifying `PATH`).
+The installer prints the installed version and adds `%LOCALAPPDATA%\Programs\rio\bin` to your user `PATH`. Open a new terminal to run `rio`.
 
 **Build from source:**
 
@@ -79,7 +76,7 @@ rio --version
 **Verify release provenance or uninstall:**
 
 - Verify a downloaded release archive with GitHub CLI: `gh attestation verify <ARCHIVE> --repo pixelinfinito/rio`
-- To uninstall on Linux or macOS, download the script and run `sh install.sh --uninstall`. On Windows, run `.\install.ps1 -Uninstall`. For source installs, run `cargo uninstall rio-cli`. Installer flags `--purge` and `-Purge` also remove personal configuration. [Download install.sh](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh)
+- To uninstall, save a local copy of the installer and run `sh install.sh --uninstall` on Linux or macOS, or `.\install.ps1 -Uninstall` on Windows. For source installs, run `cargo uninstall rio-cli`. Installer flags `--purge` and `-Purge` also remove personal configuration. [Download install.sh](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh) · [Download install.ps1](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1)
 
 See the full [installation guide →](https://github.com/pixelinfinito/rio/wiki/EN-Installation)
 

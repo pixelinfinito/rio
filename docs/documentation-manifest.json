@@ -41,8 +41,8 @@
       ],
       "kind": "guide",
       "translation_review": {
-        "en": "35fd7a7887f01aefd86dec6e65879febf0f10f827cad91b8264dbf052e1f395f",
-        "pt-BR": "e60c1977c8f45d6fc5683d170d8f7bb408f7190d85d0f5e096ca04c4f55a5a49"
+        "en": "d8cb0386f74500b0c74a068a6881c8d73fff98cc5033cea326887faa58a58d4d",
+        "pt-BR": "38763a97e6db460bf0e86fbd2c99ddcad4f586a232bc249a452aa1f21b088dd5"
       },
       "source_review": "fdb021be43d7ff5a5b20d87c6296eff0f76d25bcf2f64f60cfb710f46d6dbf08"
     },
@@ -959,7 +959,7 @@
         "en": "d8e21480fdc59772fa0312bb2d0194a0ab48f074bbd2cdfd79bbdef47bf4377d",
         "pt-BR": "e807d3584f8846d48c7cdc056eb28a416190c5a27a1978ce236f23abefe43f24"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "troubleshooting",
@@ -983,7 +983,7 @@
         "en": "3c1b6a458aa5a35b392227d006773d01d21124771168d9718784ac88171c3b9d",
         "pt-BR": "6749b63cdb0fb835f3c1a10008ccd9c77bba24bcc1f11a39509e6be4f15c6649"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "glossary",
@@ -1007,7 +1007,7 @@
         "en": "e2a25b177aae8b929a99aa8ebe70b04a8edc7be9f4254c5214e6ed80e9ff5465",
         "pt-BR": "cfe59a84551b6d3c511a80436490cbe6801907bb4429366e3e80dd60f21f913f"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "guides",
@@ -1031,7 +1031,7 @@
         "en": "51aeffdc17ffc81dc7a0a0000861d64328041dfb462c83b9961a20986cb3b1a3",
         "pt-BR": "90cc83977ad78b32df37d9091a00cec6ca889f6b2d2a41ae03c5c8d08274058d"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "reference",
@@ -1057,7 +1057,7 @@
         "en": "441813596640b365db4d6284c2ac034be4266ff9a4575123f84801cb555d1b73",
         "pt-BR": "d73a6f3b4efc659e804e6045fc2fc096206886b7e234d8c09cafc9066621da4e"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "profile-fields-1",
@@ -1273,7 +1273,7 @@
         "en": "296e827f6f93fdbc4252930ebfebc103a1d5cb73d62a0df352e375e6e84177ad",
         "pt-BR": "dbca8999fe9455f6f622fc4e7ea1b3346c0630aafd167a9e01358b6d37d68691"
       },
-      "source_review": "0243d65346ad5aa582a09f769f5e11267a06adae12d50a859189d9579a7ee51d"
+      "source_review": "5b96ab1006938fd777116541ca60df60ed686fdadcc9f2a7ff788f549a558403"
     },
     {
       "id": "qa-config-fields-2",
