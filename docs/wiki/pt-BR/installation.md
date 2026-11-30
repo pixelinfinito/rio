@@ -14,16 +14,13 @@ Instalar um executável verificável do Rio, confirmar a versão em uso e saber 
 
 ### Linux e macOS
 
-Baixe e inspecione o instalador antes de executá-lo:
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh -o install.sh
-less install.sh
-sh install.sh
-rio --version
+curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh | sh
 ```
 
-O instalador Unix grava `rio` em `~/.local/bin` e imprime uma dica de `PATH` sem alterar seus arquivos de inicialização do shell.
+O instalador Unix mostra a versão instalada e grava `rio` em `~/.local/bin`. Adicione esse diretório ao `PATH` se necessário.
+
+Para usar os exemplos com `sh install.sh` abaixo, salve uma cópia local do script. [Baixar install.sh](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh)
 
 ### Windows (PowerShell 5.1 ou 7)
 

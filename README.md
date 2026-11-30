@@ -46,13 +46,10 @@ Rio is currently published as **pre-releases** for Linux, macOS, and Windows (x6
 **Linux / macOS:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh -o install.sh
-less install.sh          # inspect the installer before running
-sh install.sh
-rio --version
+curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh | sh
 ```
 
-> Unix installs to `~/.local/bin` without editing your shell startup files. If `rio` is not found, add `~/.local/bin` to your `PATH`.
+The installer prints the installed version and places `rio` in `~/.local/bin`. Add that directory to your `PATH` if needed.
 
 <details>
 <summary><strong>Windows (PowerShell), build from source, provenance verification, and uninstall</strong></summary>
@@ -82,7 +79,7 @@ rio --version
 **Verify release provenance or uninstall:**
 
 - Verify a downloaded release archive with GitHub CLI: `gh attestation verify <ARCHIVE> --repo pixelinfinito/rio`
-- Uninstall: `sh install.sh --uninstall` (Linux/macOS), `.\install.ps1 -Uninstall` (Windows), or `cargo uninstall rio-cli` (source install). Add `--purge` / `-Purge` to also remove personal configuration.
+- To uninstall on Linux or macOS, download the script and run `sh install.sh --uninstall`. On Windows, run `.\install.ps1 -Uninstall`. For source installs, run `cargo uninstall rio-cli`. Installer flags `--purge` and `-Purge` also remove personal configuration. [Download install.sh](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh)
 
 See the full [installation guide →](https://github.com/pixelinfinito/rio/wiki/EN-Installation)
 

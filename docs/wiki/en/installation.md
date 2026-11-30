@@ -14,16 +14,13 @@ Install a verifiable Rio binary, confirm which version is running, and know how 
 
 ### Linux and macOS
 
-Download and inspect the installer before running it:
-
 ```sh
-curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh -o install.sh
-less install.sh
-sh install.sh
-rio --version
+curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh | sh
 ```
 
-The Unix installer places `rio` in `~/.local/bin` and prints a `PATH` hint without editing your shell startup files.
+The Unix installer prints the installed version and places `rio` in `~/.local/bin`. Add that directory to your `PATH` if needed.
+
+For the `sh install.sh` examples below, save a local copy of the script. [Download install.sh](https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh)
 
 ### Windows (PowerShell 5.1 or 7)
 
