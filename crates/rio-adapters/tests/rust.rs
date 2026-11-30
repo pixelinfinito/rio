@@ -9,7 +9,11 @@ use tokio_util::sync::CancellationToken;
 #[cfg(unix)]
 #[tokio::test]
 async fn cargo_discovery_supports_path_installations_and_preserves_rustup_selection() {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::symlink;
+
+    // Reuse an executable fixture so parallel tests cannot inherit a writable
+    // descriptor for a mock tool and make its launch fail with ETXTBSY.
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cargo-discovery.sh");
     for mode in [
         "path",
         "selected",
@@ -18,35 +22,16 @@ async fn cargo_discovery_supports_path_installations_and_preserves_rustup_select
         "missing",
     ] {
         let temp = tempfile::tempdir().unwrap();
-        let bin = temp.path().join("bin");
+        let bin = temp.path().join(mode);
         fs::create_dir(&bin).unwrap();
-        let executable = |name: &str, body: &str| {
-            let path = bin.join(name);
-            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-            path
-        };
         if mode != "missing" {
-            executable(
-                "cargo",
-                if mode == "failed-version" {
-                    "exit 2"
-                } else {
-                    "[ \"$1\" = --version ] && [ \"$RUSTUP_AUTO_INSTALL\" = 0 ] && [ \"$RUSTUP_TOOLCHAIN\" = installed ] || exit 90\necho cargo-path"
-                },
-            );
+            symlink(&fixture, bin.join("cargo")).unwrap();
         }
         if mode == "selected" {
-            executable(
-                "selected-cargo",
-                "[ \"$1\" = --version ] && [ \"$RUSTUP_TOOLCHAIN\" = installed ] || exit 91\necho cargo-selected",
-            );
-            executable(
-                "rustup",
-                "[ \"$*\" = 'which cargo --toolchain installed' ] && [ \"$RUSTUP_AUTO_INSTALL\" = 0 ] || exit 92\nprintf '%s/selected-cargo\\n' \"${0%/*}\"",
-            );
-        } else if mode == "missing-toolchain" {
-            executable("rustup", "exit 1");
+            symlink(&fixture, bin.join("selected-cargo")).unwrap();
+        }
+        if matches!(mode, "selected" | "missing-toolchain") {
+            symlink(&fixture, bin.join("rustup")).unwrap();
         }
         let resolver = ToolResolver {
             repository_root: temp.path().into(),
