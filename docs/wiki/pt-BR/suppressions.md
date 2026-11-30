@@ -16,17 +16,24 @@ rio suppressions apply PROPOSAL_ID
 rio suppressions decline PROPOSAL_ID --note "continuar relatando esta regra"
 ```
 
-Escolha aplicar **ou** recusar para um ID real de proposta. A listagem aceita estados `proposed`, `applied` e `declined`. Por padrão, três dispensas compatíveis em 90 dias podem gerar uma proposta de regra/diretório. Uma proposta sozinha não suprime nada.
+Escolha **aplicar** ou **recusar** para um ID real de proposta:
 
-Aplicar mostra entrada/evidências e pede confirmação. Somente `y` prossegue; outras respostas preservam arquivo/proposta e retornam 1. `--yes` desativa deliberadamente essa pergunta. Sem perfil padrão, o Rio cria um estendendo `rio/base`. Ele grava e valida um arquivo temporário vizinho antes de substituir o perfil; falha de validação/gravação preserva os bytes originais. Versione a mudança de política com o código.
+- **Como surgem propostas:** por padrão, três dispensas compatíveis em 90 dias podem gerar uma proposta de supressão por regra/diretório. Uma proposta sozinha não suprime nada até ser aplicada.
+- **Listagem:** `rio suppressions list` aceita `--status` com `proposed`, `applied` ou `declined`.
+- **Aplicação segura:** `apply` exibe a entrada proposta e as evidências e pede confirmação (`y` prossegue; qualquer outra resposta retorna `1` sem alterações; `--yes` pula a confirmação). Se `.rio/profiles/default.yaml` ainda não existir, o Rio cria um estendendo `rio/base`. O arquivo é gravado e validado em um arquivo temporário vizinho antes de substituir o perfil, preservando os bytes originais em caso de falha de validação ou escrita. Versione o perfil atualizado com o código.
 
 ## Resultados esperados
 
-Entradas aplicadas aparecem em `suppress`, e o endpoint marca a proposta. Recusar evita propor a mesma entrada por 180 dias. A TUI oferece propostas por `S` e exige confirmação para aplicar.
+- Entradas aplicadas aparecem em `suppress` no `.rio/profiles/default.yaml`, e o endpoint marca a proposta como `applied`.
+- Recusar evita que a mesma entrada volte a ser proposta por 180 dias.
+- Pressione `S` na TUI para inspecionar propostas; aplicar pela TUI também exige confirmação.
 
 ## Solução de problemas
 
-IDs de propostas diferem de IDs de achados. Falhas de uso/configuração/validação geralmente retornam 2; falhas de endpoint/repositório/persistência retornam 3. Se a aplicação local funcionar, mas a marcação remota falhar, examine ambos antes de repetir: falha remota não prova que o arquivo local permaneceu intacto. Supressão é decisão de política, não evidência de correção.
+- **ID de proposta vs. ID de achado:** IDs de propostas são diferentes dos IDs de achados; obtenha-os com `rio suppressions list`.
+- **Códigos de saída:** falhas de uso, configuração ou validação geralmente retornam `2`; falhas de endpoint, repositório ou persistência retornam `3`.
+- **Falha remota parcial:** se a gravação de `.rio/profiles/default.yaml` funcionar localmente mas a marcação no endpoint falhar, examine ambos antes de tentar novamente — erro remoto não garante que o arquivo local ficou intacto.
+- **Política vs. correção:** supressão é uma decisão explícita de política, não evidência de que um defeito foi corrigido.
 
 ## Próximos passos
 

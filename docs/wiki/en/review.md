@@ -6,25 +6,33 @@ Review a small change, understand what Rio checked, and decide what to fix. A Cl
 
 ## Prerequisites
 
-[Install Rio](installation.md), open a Git working tree, and install the project's own dependencies and tools. TypeScript uses tsc/ESLint/Vitest or Jest; Python uses Pyright or mypy/Ruff/pytest/coverage.py; Rust uses Cargo and optional Clippy/rustfmt/llvm-cov. Rio does not install these for you.
+[Install Rio](installation.md), open a Git working tree, and install your project's own dependencies and tools. Rio uses the tools installed by your project and does not install them for you:
+
+- **TypeScript:** `tsc`, ESLint, Vitest or Jest
+- **Python:** Pyright or mypy, Ruff, pytest, `coverage.py`
+- **Rust:** Cargo, plus optional Clippy, `rustfmt`, and `cargo-llvm-cov`
 
 ## Steps
 
 1. Make a small, intentional source edit in your project.
-2. Run `rio doctor` and address blocking readiness problems.
-3. Run `rio review --no-tui` for streaming output, or `rio review` for the [interactive UI](tui.md).
-4. Read check outcomes before interpreting findings. Fix a confirmed problem and rerun.
+2. Run `rio doctor` and resolve any blocking readiness issues.
+3. Run `rio review` for the [interactive TUI](tui.md), or `rio review --no-tui` for plain streaming output.
+4. Read the check outcomes before interpreting findings. Fix a confirmed issue and rerun.
 
-Choose a local selection or a hosted PR review:
+### Choose what to review
 
 | Command | What it reviews |
 | --- | --- |
-| `rio review` | Working tree, staged changes and untracked nonignored files against HEAD |
-| `rio review --staged` | Index against HEAD; excludes unstaged edits |
-| `rio review --base origin/main` | Committed HEAD against the merge base; excludes local edits |
-| `rio review --pr 123` | Review a GitHub PR through your [endpoint and installed App](github.md) |
+| `rio review` | Working tree, staged changes, and untracked nonignored files against `HEAD` |
+| `rio review --staged` | Staged index against `HEAD`; excludes unstaged edits |
+| `rio review --base origin/main` | Committed `HEAD` against the merge base; excludes local edits |
+| `rio review --pr 123` | A GitHub pull request through your [endpoint and installed App](github.md) |
 
-For an agent or CI, use `rio review --format json > report.json`. `--format md` produces Markdown and `--format sarif` produces code-scanning output. Progress goes to stderr. `--profile NAME_OR_PATH` selects a [profile](profiles.md).
+### Export formats and profiles
+
+- **JSON / scripts / agents:** `rio review --format json > report.json` (progress goes to `stderr`).
+- **Markdown / SARIF:** `--format md` writes Markdown; `--format sarif` writes SARIF 2.1.0 for code scanning.
+- **Profiles:** `--profile NAME_OR_PATH` selects a [profile](profiles.md).
 
 ![Select working-tree, staged or branch changes and check tool readiness.](../assets/review-00-start.png)
 
@@ -32,15 +40,22 @@ Choose your changes before running. Demo data · [Text transcript](../assets/rev
 
 ## Expected results
 
-You see the selected source, profile and run identity, checks that passed/found issues/failed/skipped, and findings with evidence. Without an endpoint, model steps are explicitly deferred. A clean working tree produces “No changes to review.” Zero findings with skipped or failed checks is not proof that the whole review passed.
+- The output shows the selected source, profile, run identity, every check's outcome (passed, findings, failed, or skipped), and findings with evidence.
+- Without an endpoint, model steps are explicitly marked **deferred** while local checks still run.
+- A clean working tree prints `No changes to review.`
+- Zero findings with skipped or failed checks does **not** prove the whole review passed.
 
 ## Troubleshooting
 
-`dependency_mismatch`: synchronize installed dependencies with the selected lockfile. Missing tool: install the project's pinned tool. `--offline` skips Rio network activity, including online auditing, but tools/tests are not network-isolated. Use external isolation if needed.
-
-Conflicted indexes are refused for working-tree/staged selections. Branch comparisons need sufficient merge-base history; deepen shallow clones. Hydrate missing partial-clone objects first: Rio does not fetch them. Bare repositories are refused; submodules remain gitlinks and LFS files remain pointers. Linked worktrees and sparse checkouts are supported with these limits.
-
-First Ctrl-C preserves a partial report; a second kills remaining processes and exits 130. A request to terminate (SIGTERM, as sent by a service manager) counts as Ctrl-C. On an endpoint review, the second interrupt first waits up to 30 seconds for the endpoint to accept the cancellation, so no review keeps running there. See [results and exit codes](results.md) before treating a nonzero exit as a crash.
+- **`dependency_mismatch`:** synchronize installed dependencies with the selected lockfile.
+- **Missing tool:** install the project's pinned checker, linter, or coverage tool.
+- **Offline mode (`--offline`):** stops Rio's own network requests (including online dependency auditing), but project tools and tests are **not** network-isolated. Use external isolation when needed.
+- **Git repository limits:**
+  - Conflicted indexes are refused for working-tree and staged selections.
+  - Branch comparisons need enough merge-base history; deepen shallow clones first.
+  - Hydrate missing partial-clone objects before running: Rio does not fetch them.
+  - Bare repositories are refused; submodules remain gitlinks and LFS files remain pointers. Linked worktrees and sparse checkouts are supported with these limits.
+- **Interrupts (`Ctrl-C` / `SIGTERM`):** the first interrupt preserves a partial report; the second kills remaining processes and exits `130`. On an endpoint review, the second interrupt waits up to 30 seconds for the endpoint to accept cancellation so no remote review keeps running. See [results and exit codes](results.md) before treating a nonzero exit as a crash.
 
 ## Next steps
 

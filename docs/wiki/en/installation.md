@@ -2,15 +2,19 @@
 
 ## Outcome
 
-Install a verifiable binary, confirm which version is running, and know how to change or remove it.
+Install a verifiable Rio binary, confirm which version is running, and know how to upgrade, pin, or remove it.
 
 ## Prerequisites
 
-Linux, macOS or Windows on x64/arm64; network access to GitHub. Rio has only pre-releases so far; the installer picks the newest stable release, or the newest pre-release while no stable release exists. Source builds require the toolchain in `rust-toolchain.toml`.
+- Linux, macOS, or Windows on x64 or arm64 with network access to GitHub.
+- Rio currently publishes **pre-releases** only: the installer selects the newest stable release once one exists, and falls back to the newest pre-release until then.
+- Building from source requires the Rust toolchain pinned in `rust-toolchain.toml`.
 
 ## Steps
 
-On Linux/macOS, download and inspect the installer before running it:
+### Linux and macOS
+
+Download and inspect the installer before running it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.sh -o install.sh
@@ -19,7 +23,9 @@ sh install.sh
 rio --version
 ```
 
-On Windows PowerShell 5.1 or 7:
+The Unix installer places `rio` in `~/.local/bin` and prints a `PATH` hint without editing your shell startup files.
+
+### Windows (PowerShell 5.1 or 7)
 
 ```powershell
 Invoke-WebRequest https://raw.githubusercontent.com/pixelinfinito/rio/main/scripts/install.ps1 -OutFile install.ps1
@@ -28,21 +34,49 @@ Get-Content install.ps1
 rio --version
 ```
 
-Unix installs into `~/.local/bin` and prints a PATH hint without editing shell startup files. Windows defaults to `%LOCALAPPDATA%\Programs\rio\bin` and adds that directory to user PATH; open a new terminal. `-NoModifyPath` disables that change.
+The Windows installer defaults to `%LOCALAPPDATA%\Programs\rio\bin` and adds that directory to your user `PATH` (open a new terminal afterward). Pass `-NoModifyPath` to skip modifying `PATH`.
 
-To pin a published tag, use `sh install.sh --version TAG --install-dir DIRECTORY` or `-Version TAG -InstallDir DIRECTORY`. Substitute actual values. `RIO_VERSION` and `RIO_INSTALL_DIR` are environment equivalents; flags win. Repeating installation upgrades or downgrades atomically after a smoke check. `RIO_DOWNLOAD_BASE` supports an HTTPS mirror or a local directory with archives and `SHA256SUMS`; checksums still apply.
+### Pin a version, change directory, or use a mirror
 
-From a source checkout: install the pinned Rust toolchain, then `cargo install --path crates/rio-cli --locked`. Builds from archives can set `RIO_BUILD_VERSION` and `RIO_BUILD_COMMIT` explicitly.
+- **Pin a tag or custom install directory:** pass `--version TAG --install-dir DIRECTORY` to `install.sh` (or `-Version TAG -InstallDir DIRECTORY` to `install.ps1`), substituting actual values.
+- **Environment equivalents:** `RIO_VERSION` and `RIO_INSTALL_DIR` work too; CLI flags take precedence.
+- **Upgrade or downgrade:** re-run the installer with the target version; it replaces the binary atomically after a smoke check.
+- **Mirrors and offline bundles:** set `RIO_DOWNLOAD_BASE` to an HTTPS mirror or a local directory containing the release archives and `SHA256SUMS`; checksum verification still applies.
+
+### Build from source
+
+Install the pinned Rust toolchain from `rust-toolchain.toml`, then run:
+
+```sh
+cargo install --path crates/rio-cli --locked
+```
+
+Builds from source archives without Git metadata can set `RIO_BUILD_VERSION` and `RIO_BUILD_COMMIT` explicitly.
+
+### Uninstall
+
+- **Installer uninstall:** run `sh install.sh --uninstall` or `.\install.ps1 -Uninstall` (`RIO_UNINSTALL=1`). Personal configuration is preserved by default.
+- **Remove personal configuration too:** add `--purge` / `-Purge` (`RIO_PURGE=1`) only if you want personal settings deleted as well.
+- **Source uninstall:** run `cargo uninstall rio-cli`.
+- Repository caches (`.rio/cache`) are not scanned or removed automatically; clean them deliberately if needed.
 
 ## Expected results
 
-`rio --version` prints version, target triple and build commit. Installers verify SHA-256 before installing. To verify provenance of a downloaded archive, run `gh attestation verify ARCHIVE --repo pixelinfinito/rio` with its actual filename.
+- `rio --version` prints the version, target triple, and build commit.
+- Installers verify each archive's `SHA-256` checksum before installing.
+- To verify cryptographic build provenance of a downloaded archive, run:
+
+```sh
+gh attestation verify ARCHIVE --repo pixelinfinito/rio
+```
+
+(Substitute the actual downloaded archive filename for `ARCHIVE`.)
 
 ## Troubleshooting
 
-Command not found: check installation directory and PATH. No release found: the installer reports that none is published; choose an existing release tag or build from source, and do not infer availability from example version numbers. Checksum mismatch: stop and redownload the archive/checksum pair from the same release.
-
-Remove with `sh install.sh --uninstall` or `.\install.ps1 -Uninstall`; personal configuration is retained. Add `--purge`/`-Purge` only to delete that configuration too. Environment equivalents are `RIO_UNINSTALL=1` and `RIO_PURGE=1`. A source install is removed by `cargo uninstall rio-cli`. Repository caches require separate deliberate cleanup.
+- **`rio: command not found`:** confirm your install directory (`~/.local/bin` on Unix or `%LOCALAPPDATA%\Programs\rio\bin` on Windows) is on `PATH` and open a new terminal on Windows.
+- **No release found:** the installer reports when no release is published; pick an existing published tag or build from source rather than guessing version numbers from examples.
+- **Checksum mismatch:** stop immediately and re-download both the archive and `SHA256SUMS` from the same release.
 
 ## Next steps
 
@@ -57,4 +91,3 @@ Confirm the installed version, target and commit. Demo data · actual Rio render
 ![Top-level help lists the available workflows.](../assets/cli-help.png)
 
 Top-level help lists the available workflows. Demo data · actual Rio renderer · [Text transcript](../assets/cli-help.txt).
-

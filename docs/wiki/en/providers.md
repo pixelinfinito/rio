@@ -2,35 +2,75 @@
 
 ## Outcome
 
-Use a supported provider, your own compatible API, or a configured gateway route.
+Configure a supported model provider, your own compatible API, or an AI Gateway route for hosted reviews.
 
 ## Prerequisites
 
-An online endpoint and provider credentials. Selected code/evidence can be sent to configured providers. Gateway authentication and upstream provider keys are distinct.
+- An online configured endpoint and valid provider credentials.
+- Selected code snippets and evidence may be sent to the configured providers.
+- Gateway authentication and upstream provider API keys are configured separately.
 
 ## Steps
 
-Start with `rio profile show rio/openrouter` or `rio profile show rio/anthropic` to inspect model aliases. After supplying the corresponding key during setup, use `rio review --profile rio/openrouter --preset standard`. Inspect the resolved profile: `rio/base` contains no model routes. `rio/openrouter` reviews with Anthropic Opus 5.5 and verifies with OpenAI GPT-6.1 Sol, and reviews a change longer than one prompt in up to eight parts. Choose other models during [setup](hosting.md), or override the `default` and `verifier` aliases under `models` in a child profile.
+### Built-in and standard provider routes
 
-For a custom endpoint, register it during init:
+Inspect the built-in OpenRouter profile to see how model aliases are wired:
+
+```sh
+rio profile show rio/openrouter
+```
+
+- `rio/base` defines **no model routes**—deploying an endpoint alone does not add models to `rio/base`.
+- `rio/openrouter` reviews with `openrouter/anthropic/claude-opus-5.5` (Anthropic Opus 5.5), verifies with `openrouter/openai/gpt-6.1-sol` (OpenAI GPT-6.1 Sol), and splits changes larger than one prompt into up to eight parts.
+- After supplying `OPENROUTER_API_KEY` during setup, run:
+
+```sh
+rio review --profile rio/openrouter --preset standard
+```
+
+To use direct **Anthropic** (`anthropic/…`) or **OpenAI** (`openai/…`) routes—or different OpenRouter models—choose them with [`rio init`](hosting.md), `rio profile init`, or `rio profile models` (which pick routes through a searchable model picker), or override `models.default` and `models.verifier` in a child profile:
+
+```yaml
+version: 1
+name: custom-models
+extends: rio/openrouter
+models:
+  default: anthropic/claude-sonnet-5.5
+  verifier: openai/gpt-6.1-sol
+```
+
+Validate any custom profile with `rio profile validate` before running a review.
+
+### Custom OpenAI- or Anthropic-compatible endpoints
+
+Register your own endpoint during `rio init`:
 
 ```sh
 rio init --custom-provider my-api:openai:https://api.example.invalid/v1 --default-model custom-my-api/MODEL
 ```
 
-Replace the example URL/model with your actual service. The protocol is `openai` or `anthropic`. The key is supplied privately as `AI_GATEWAY_PROVIDER_KEY_MY_API`: uppercase the slug and replace hyphens with underscores. Profile routes use `custom-my-api/MODEL`. `--verifier-model` can choose a separate verification route; a one-voter verifier must resolve to a different model than the default.
+Replace the example URL and model with your actual service:
 
-AI Gateway `compat/…` routes and configured `dynamic/ROUTE` routes are also supported. Their metadata, optional prices and custom-provider definitions live in `[deployment]`, while keys remain in secret storage. See the generated configuration/reference and [existing gateway examples](../../cloudflare.md#custom-endpoints-through-ai-gateway) for protocol-specific fields.
+- **Protocol:** `openai` or `anthropic`.
+- **API key:** supply privately as `AI_GATEWAY_PROVIDER_KEY_<SLUG>`—uppercase the slug and replace hyphens with underscores (for `my-api`, use `AI_GATEWAY_PROVIDER_KEY_MY_API`).
+- **Profile route:** reference models as `custom-my-api/MODEL`.
+- **Separate verifier:** pass `--verifier-model` to set a distinct verification route. When a single voter decides a hypothesis (`voters: 1` or `risk_voters: 1`), the verifier must resolve to a different model than the reviewing model.
+
+### AI Gateway `compat/` and `dynamic/` routes
+
+AI Gateway unified `compat/…` routes and configured `dynamic/ROUTE` routes are also supported. Custom-provider metadata, optional model prices, and dynamic routes live under `[deployment]` in user `config.toml`, while API keys stay in secret storage. See the [Cloudflare gateway examples](../../cloudflare.md#custom-endpoints-through-ai-gateway) for protocol-specific fields.
 
 ## Expected results
 
-The resolved profile identifies model aliases/routes and reports show provider usage provenance. Missing routes or authentication become explicit failed/deferred work; they do not count as completed verification.
+- `rio profile show` displays the resolved model aliases and routes.
+- Reports include usage and price provenance for each provider call.
+- Missing routes or failed authentication appear explicitly as failed or deferred work—never as a completed verification.
 
 ## Troubleshooting
 
-Check slug normalization, protocol, base URL and the route's model name. A private endpoint must support the configured wire protocol; an OpenAI-compatible URL is not automatically Anthropic-compatible. Avoid credentials in URLs. Update private keys and run `rio deploy` to install changed Worker secrets.
-
-Prompt caching is separate from gateway response caching. Deployment keeps gateway response caching and prompt logging disabled. `[deployment.prompt]` controls supported provider cache hints/layout switches; reports distinguish cache reads/writes and unavailable pricing. [Limits and accounting](budgets.md) explains how to interpret them.
+- **Route or protocol errors:** verify slug normalization, wire protocol (`openai` vs. `anthropic`), base URL, and model name. An OpenAI-compatible URL is not automatically Anthropic-compatible. Never put credentials in a URL.
+- **Rotated provider keys:** update the private environment or secret store, then run `rio deploy` to push the updated Worker secrets.
+- **Prompt caching vs. gateway caching:** provider prompt caching is separate from gateway response caching. Deployment keeps AI Gateway response caching and prompt logging disabled. `[deployment.prompt]` controls supported provider cache hints and stable prompt layout; reports distinguish cache reads/writes and unavailable pricing. See [limits and accounting](budgets.md) for interpretation.
 
 ## Next steps
 

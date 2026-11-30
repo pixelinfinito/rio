@@ -16,19 +16,36 @@ rio findings --status dismissed --format json
 rio feedback 8c1e4a9b --dismiss intentional --note "comportamento documentado"
 ```
 
-Substitua o ID de exemplo por um real: pelo menos oito caracteres que identifiquem um único achado. Motivos aceitos: `fixed`, `wrong`, `intentional`, `irrelevant`, `style`. Use `fixed` após corrigir, `wrong` quando o diagnóstico estiver incorreto e explique comportamentos intencionais na nota. O autor vem de `git config user.email`, quando disponível.
+Substitua `8c1e4a9b` por um ID real exibido (pelo menos oito caracteres identificando um único achado). O autor vem de `git config user.email` quando definido.
 
-`--since-last` continua a linhagem da branch, controlada pelo endpoint. `--reset-lineage` exige essa opção e inicia deliberadamente uma nova geração. Perder o cache local não reinicia rodadas. URL normalizada do origin e branch identificam a linhagem, preservada após rebase. Depois do limite de rodadas, itens não resolvidos são resumidos para reconsideração; relatório e política continuam considerando os achados.
+### Escolha um motivo de dispensa
+
+| Motivo | Quando usar | Lembrado em código inalterado? |
+| --- | --- | --- |
+| `fixed` | Após corrigir o problema | Não — se voltar, é sinalizado como regressão |
+| `wrong` | Quando o diagnóstico está incorreto | Não — uma recorrência cita sua resposta anterior |
+| `intentional` | Comportamento esperado/documentado (explique em `--note`) | Sim, enquanto o símbolo envolvido não mudar |
+| `irrelevant` | O achado não se aplica aqui | Sim, enquanto o símbolo envolvido não mudar |
+| `style` | Preferência de estilo | Sim, enquanto o símbolo envolvido não mudar |
+
+### Acompanhe linhagens de branch
+
+- `--since-last` continua a linhagem de revisão da branch mantida pelo endpoint.
+- `--reset-lineage` (exige `--since-last`) inicia deliberadamente uma nova geração de linhagem.
+- Perder o cache local não reinicia rodadas; a URL normalizada do `origin` e o nome da branch identificam a linhagem, preservando-a após rebases.
+- Depois do limite de rodadas, itens não resolvidos são resumidos para reconsideração, enquanto o relatório e a política de falha continuam considerando os achados.
 
 ## Resultados esperados
 
-Dispensas intentional/irrelevant/style são lembradas enquanto o símbolo envolvido não mudar. Wrong não é lembrado; a recorrência cita a resposta anterior. Um achado corrigido que volta é regressão. `--show-remembered` mostra entradas lembradas sem alterar a política.
-
-`rio findings` filtra por estado, regra ou data RFC3339 em `--since`. `F` abre o histórico na TUI. Feedback retorna 0 ao registrar, 2 para entradas inválidas ou endpoint/token ausente e 3 para IDs rejeitados/ausentes/ambíguos. Ambiguidade retorna candidatos.
+- Dispensas lembradas (`intentional`, `irrelevant`, `style`) permanecem silenciosas enquanto o símbolo envolvido não mudar; passe `--show-remembered` para listá-las sem alterar a política de saída.
+- `rio findings` filtra por estado (`open`, `fixed`, `dismissed`), `--rule` ou `--since` (data RFC3339). Pressione `F` na TUI para abrir o histórico de achados.
+- `rio feedback` retorna `0` ao registrar, `2` para entradas inválidas ou endpoint/token ausente e `3` para IDs rejeitados, ausentes ou ambíguos (ambiguidade lista os candidatos).
 
 ## Solução de problemas
 
-Amplie um ID curto ou ambíguo. Erro no endpoint não justifica mudar a política local. No GitHub, `/rio dismiss ID MOTIVO [nota]` exige colaborador/mantenedor autorizado e achado da linhagem daquele PR.
+- **ID de achado curto ou ambíguo:** forneça um prefixo mais longo (mínimo de 8 caracteres) até corresponder a um único achado.
+- **Erros no endpoint:** resolva conectividade ou credenciais em vez de alterar a política local de revisão.
+- **Comentários em PRs do GitHub:** `/rio dismiss ID MOTIVO [nota]` exige permissão de colaborador/mantenedor autorizado e um achado pertencente à linhagem daquele PR.
 
 ## Próximos passos
 
