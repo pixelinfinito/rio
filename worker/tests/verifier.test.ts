@@ -38,6 +38,7 @@ import type {
   Gateway,
   Usage,
   ExecutionResult,
+  ModelRequest,
 } from "../src/types";
 import type { Ledger } from "../src/gateway";
 class MemoryLedger implements Ledger {
@@ -2070,6 +2071,7 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
 
     // 3) Voter-local token exhaustion after blind tool inspection compacts and proceeds to disclosed verdict.
     let blindStep = 0;
+    let disclosedHistory: ModelRequest["messages"] | undefined;
     const blindRecover = await verifyHypothesis({
       profile: singleVoterProfile,
       hypothesis,
@@ -2085,6 +2087,7 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
               m.content.includes("Verify this hypothesis."),
           );
           if (disclosed) {
+            disclosedHistory = structuredClone(req.messages);
             return voterResponse({
               evidence_level: "static_proven",
               evidence: [
@@ -2122,8 +2125,71 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
       verifyTokens: 18_000,
       save: async () => {},
     });
+    expect(blindStep).toBe(1);
+    expect(disclosedHistory).toBeDefined();
+    expect(
+      disclosedHistory!.some(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.includes('"tool_results"'),
+      ),
+    ).toBe(true);
+    expect(
+      disclosedHistory!.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.content === JSON.stringify({ result: [] }),
+      ),
+    ).toBe(true);
     expect(blindRecover.votes).toHaveLength(1);
     expect(blindRecover.votes[0].status).toBe("completed");
     expect(blindRecover.verified.evidence_level).toBe("static_proven");
+
+    // 4) Provider accounting violation ("provider exceeded token allowance") is never swallowed by blind recovery.
+    let allowanceStep = 0;
+    const providerViolation = await verifyHypothesis({
+      profile: singleVoterProfile,
+      hypothesis,
+      intent: "Fix behavior",
+      guidance: [],
+      snapshot,
+      context: ctx,
+      gateway: {
+        async complete() {
+          allowanceStep++;
+          if (allowanceStep === 1) {
+            return {
+              content: JSON.stringify({
+                tools: [
+                  {
+                    name: "read_file",
+                    args: { path: "src/a.ts", version: "head" },
+                  },
+                ],
+              }),
+              input_tokens: 100,
+              output_tokens: 30,
+              cost_usd: 0.001,
+            };
+          }
+          return {
+            content: JSON.stringify({ result: [] }),
+            input_tokens: 90_000,
+            output_tokens: 20_000,
+            cost_usd: 0.1,
+          };
+        },
+      },
+      ledger: new MemoryLedger(1_000_000),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 50_000,
+      save: async () => {},
+    });
+    expect(providerViolation.votes).toHaveLength(1);
+    expect(providerViolation.votes[0].status).toBe("exhausted");
+    expect(providerViolation.votes[0].error).toBe(
+      "provider exceeded token allowance",
+    );
   });
 });

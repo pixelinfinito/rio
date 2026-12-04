@@ -497,16 +497,18 @@ export async function verifyHypothesis(
               } catch (blindError) {
                 const bmsg =
                   blindError instanceof Error ? blindError.message : "";
-                // Under defects_only, blind inspection is capped at BLIND_TURNS;
-                // a voter that spent those turns or its local token allowance
-                // reading code still proceeds to the disclosed verdict instead
-                // of failing the vote as exhausted.
+                // Under `defects_only`, blind inspection is capped at
+                // BLIND_TURNS and proceeds to disclosure on turn-limit
+                // exhaustion. In any blind mode (`full` or `defects_only`), a
+                // voter that exhausts its local token budget after inspecting
+                // code also compacts and proceeds to disclosure rather than
+                // dropping the vote. Provider accounting errors (such as
+                // "provider exceeded token allowance") and review-wide budget
+                // exhaustion are never swallowed here.
                 const blindTurnLimit =
-                  blindLimited && /turn limit exhausted/i.test(bmsg);
+                  blindLimited && /^model turn limit exhausted$/i.test(bmsg);
                 const blindTokenLimit =
-                  messages.length > 1 &&
-                  /token budget exhausted|allowance/i.test(bmsg) &&
-                  !/^review (token|wall) budget exhausted/i.test(bmsg);
+                  messages.length > 1 && /^token budget exhausted$/i.test(bmsg);
                 const reviewLeft = blindTokenLimit
                   ? await o.ledger.remaining().catch(() => 0)
                   : 0;
@@ -599,13 +601,14 @@ export async function verifyHypothesis(
             } catch (disclosedError) {
               const dmsg =
                 disclosedError instanceof Error ? disclosedError.message : "";
-              // If a voter spent its own turns or token allowance reading code
-              // (not a review-wide budget exhaustion), compact history and ask
-              // for one final tool-free verdict instead of dropping the vote.
+              // If a voter spent its own turns or local token budget reading
+              // code (not review-wide budget exhaustion or a provider token
+              // allowance violation), compact history and ask for one final
+              // tool-free verdict instead of dropping the vote.
               const voterLimit =
-                /turn limit exhausted|token budget exhausted|allowance/i.test(
+                /^(?:model turn limit exhausted|token budget exhausted)$/i.test(
                   dmsg,
-                ) && !/^review (token|wall) budget exhausted/i.test(dmsg);
+                );
               const reviewLeft = voterLimit
                 ? await o.ledger.remaining().catch(() => 0)
                 : 0;
