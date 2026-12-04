@@ -1318,7 +1318,10 @@ it("asks for a model under a Daybreak tier when the identifier names one", async
     ...request,
     model: "custom-node-openai/gpt-6-sol@daybreak-blue",
   });
-  await provider.complete({ ...request, model: "custom-node-openai/gpt-6-sol" });
+  await provider.complete({
+    ...request,
+    model: "custom-node-openai/gpt-6-sol",
+  });
   expect(sent.map((body) => [body.model, body.access_programs])).toEqual([
     ["gpt-6-sol", { cyber: "daybreak_blue" }],
     ["gpt-6-sol", undefined],
@@ -1363,18 +1366,24 @@ it("tells a conversation its remaining turns and ends at its own limit", async (
     .filter((m) => m.role === "user")
     .slice(1)
     .map((m) => String(m.content));
-  expect(told[0]).toMatch(/^\{"tool_results":.*\nHost: 2 turns left; keep the last one for the result\.$/s);
+  expect(told[0]).toMatch(
+    /^\{"tool_results":.*\nHost: 2 turns left; keep the last one for the result\.$/s,
+  );
   expect(told[1]).toContain("Host: this is your last turn.");
   // The model's notes stay in its own reply, which compaction never removes.
   expect(String(answered.messages[1].content)).toContain('"notes":"kept"');
   await expect((await run(9)).result).rejects.toThrow("turn limit exhausted");
 });
 it("accepts one JSON document followed by a few stray characters, and prose only after a tools request", () => {
-  const tools = '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
+  const tools =
+    '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
   for (const tail of ["i\n", "_\u4e45\u4e45\u7231\n", " \u05d9\u05d9\u10d2\n"])
     expect(parseModelOutput(tools + tail)).toEqual(JSON.parse(tools));
   // A tools request may be followed by any prose; a result may not.
-  for (const prose of [` and then "quoted" text {braces}`, ` ${"x".repeat(41)}`])
+  for (const prose of [
+    ` and then "quoted" text {braces}`,
+    ` ${"x".repeat(41)}`,
+  ])
     expect(parseModelOutput(tools + prose)).toEqual(JSON.parse(tools));
   const result = '{"result":["done"]}';
   for (const invalid of [
@@ -1385,7 +1394,8 @@ it("accepts one JSON document followed by a few stray characters, and prose only
     expect(() => parseModelOutput(invalid)).toThrow("malformed");
 });
 it("runs a tools request that the same reply follows with a premature result", () => {
-  const tools = '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
+  const tools =
+    '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
   const result = '{"result":{"hypotheses":[],"assessed":[],"unassessed":[]}}';
   expect(parseModelOutput(tools + result)).toEqual(JSON.parse(tools));
   expect(parseModelOutput(`${tools}\n${result}\n`)).toEqual(JSON.parse(tools));
@@ -1393,11 +1403,17 @@ it("runs a tools request that the same reply follows with a premature result", (
   expect(() => parseModelOutput(result + tools)).toThrow("malformed");
 });
 it("runs the first of several tools requests written in one reply", () => {
-  const tools = '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
-  const later = '{"tools":[{"name":"search","args":{"pattern":"x"}}],"notes":"m"}';
+  const tools =
+    '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
+  const later =
+    '{"tools":[{"name":"search","args":{"pattern":"x"}}],"notes":"m"}';
   const result = '{"result":{"hypotheses":[],"assessed":[],"unassessed":[]}}';
   // The later requests were written without the results of the first.
-  for (const reply of [tools + later, `${tools}\n${later}\n${later}`, tools + later + result])
+  for (const reply of [
+    tools + later,
+    `${tools}\n${later}\n${later}`,
+    tools + later + result,
+  ])
     expect(parseModelOutput(reply)).toEqual(JSON.parse(tools));
   expect(() => parseModelOutput(result + tools + later)).toThrow("malformed");
 });
@@ -1439,7 +1455,10 @@ it("tells the model why a result was refused, and says how many tool turns ran",
   expect(result).toEqual({ unassessed: ["V1.1"] });
   expect(seen).toEqual([0, 1]);
   // The refusal's own words reach the model, not the general repair request.
-  expect(messages[2]).toEqual({ role: "user", content: "Read the code first." });
+  expect(messages[2]).toEqual({
+    role: "user",
+    content: "Read the code first.",
+  });
 });
 it("sends the reasoning effort a model identifier asks for", async () => {
   const env = {
@@ -1450,7 +1469,10 @@ it("sends the reasoning effort a model identifier asks for", async () => {
       "node-anthropic": { protocol: "anthropic" },
     }),
   } as Env;
-  const both = route(env, "openai/custom-node-openai/gpt-6-sol@daybreak-blue@effort-high");
+  const both = route(
+    env,
+    "openai/custom-node-openai/gpt-6-sol@daybreak-blue@effort-high",
+  );
   expect([both.model, both.cyber, both.effort]).toEqual([
     "custom-node-openai/gpt-6-sol",
     "daybreak_blue",
@@ -1469,20 +1491,25 @@ it("sends the reasoning effort a model identifier asks for", async () => {
     });
   };
   const provider = new ProviderGateway(env, transport as typeof fetch);
-  await provider.complete({ ...request, model: "custom-node-openai/gpt-6-sol@effort-xhigh" });
-  await provider.complete({ ...request, model: "custom-node-openai/gpt-6-sol" });
+  await provider.complete({
+    ...request,
+    model: "custom-node-openai/gpt-6-sol@effort-xhigh",
+  });
+  await provider.complete({
+    ...request,
+    model: "custom-node-openai/gpt-6-sol",
+  });
   expect(sent.map((body) => [body.model, body.reasoning_effort])).toEqual([
     ["gpt-6-sol", "xhigh"],
     ["gpt-6-sol", undefined],
   ]);
 });
 it("runs a repeated tools request once, with a premature result or stray characters after it", () => {
-  const tools = '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
+  const tools =
+    '{"tools":[{"name":"read_file","args":{"path":"a.ts"}}],"notes":"n"}';
   const result = '{"result":{"hypotheses":[],"assessed":[],"unassessed":[]}}';
   expect(parseModelOutput(tools + tools + result)).toEqual(JSON.parse(tools));
-  expect(parseModelOutput(`${tools}${tools} יי\n`)).toEqual(
-    JSON.parse(tools),
-  );
+  expect(parseModelOutput(`${tools}${tools} יי\n`)).toEqual(JSON.parse(tools));
   expect(() => parseModelOutput(result + result + tools)).toThrow("malformed");
 });
 it("sends a turn once more when its call timed out or was refused, and only when asked", async () => {
@@ -1629,7 +1656,9 @@ it("names the provider's Retry-After in a rate limit and waits for it instead of
     const env = {
       AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct/rio/",
       AI_GATEWAY_TOKEN: "gateway-token",
-      AI_GATEWAY_PROVIDERS: JSON.stringify({ "node-openai": { protocol: "openai" } }),
+      AI_GATEWAY_PROVIDERS: JSON.stringify({
+        "node-openai": { protocol: "openai" },
+      }),
     } as Env;
     const refuse = async (headers: Record<string, string>) => {
       let sent = 0;
@@ -1648,13 +1677,23 @@ it("names the provider's Retry-After in a rate limit and waits for it instead of
       sent: 1,
     });
     expect(
-      await refuse({ "retry-after": new Date(Date.now() + 90000).toUTCString() }),
-    ).toMatchObject({ message: expect.stringMatching(/^provider failed \(429\) retry after (89|90) s$/), sent: 1 });
+      await refuse({
+        "retry-after": new Date(Date.now() + 90000).toUTCString(),
+      }),
+    ).toMatchObject({
+      message: expect.stringMatching(
+        /^provider failed \(429\) retry after (89|90) s$/,
+      ),
+      sent: 1,
+    });
     expect(await refuse({ "retry-after-ms": "1500" })).toEqual({
       message: "provider failed (429) retry after 2 s",
       sent: 2,
     });
-    expect(await refuse({})).toEqual({ message: "provider failed (429)", sent: 2 });
+    expect(await refuse({})).toEqual({
+      message: "provider failed (429)",
+      sent: 2,
+    });
   } finally {
     vi.useRealTimers();
   }
@@ -1711,7 +1750,8 @@ describe("a provider's rate limit", () => {
       const { ledger, settled } = review();
       let calls = 0;
       const one = talk(ledger, async () => {
-        if (calls++ < 2) throw new Error("provider failed (429) retry after 40 s");
+        if (calls++ < 2)
+          throw new Error("provider failed (429) retry after 40 s");
         return answer;
       });
       // The provider asked for 40 s, longer than the first pause.
@@ -1755,21 +1795,28 @@ describe("a provider's rate limit", () => {
       const sentAt: number[] = [];
       const complete = async () => {
         sentAt.push(Date.now() - start);
-        if (Date.now() - start < 50000) throw new Error("provider failed (429)");
+        if (Date.now() - start < 50000)
+          throw new Error("provider failed (429)");
         return answer;
       };
-      const burst = Array.from({ length: 36 }, (_, n) => talk(ledger, complete, `v${n}`));
+      const burst = Array.from({ length: 36 }, (_, n) =>
+        talk(ledger, complete, `v${n}`),
+      );
       await vi.advanceTimersByTimeAsync(1000);
       // A call started while the review is refused holds back before sending.
       const late = talk(ledger, complete, "late");
       await vi.advanceTimersByTimeAsync(RATE_LIMIT_PAUSES_MS[0] - 1001);
       expect(late.ids).toEqual([]);
-      await vi.advanceTimersByTimeAsync(RATE_LIMIT_PAUSES_MS.reduce((a, b) => a + b, 0) * 2);
+      await vi.advanceTimersByTimeAsync(
+        RATE_LIMIT_PAUSES_MS.reduce((a, b) => a + b, 0) * 2,
+      );
       for (const { result } of [...burst, late])
         await expect(result).resolves.toEqual(["done"]);
       // Retries were spread over time, not sent together.
       const retries = sentAt.filter((t) => t > 0);
-      expect(new Set(retries.map((t) => Math.floor(t / 1000))).size).toBeGreaterThan(10);
+      expect(
+        new Set(retries.map((t) => Math.floor(t / 1000))).size,
+      ).toBeGreaterThan(10);
       // No conversation sent more than its first call and its four retries.
       for (const { ids } of burst) expect(ids.length).toBeLessThanOrEqual(5);
     } finally {
@@ -1816,7 +1863,10 @@ describe("a provider's rate limit", () => {
         checks++;
         return stopped;
       };
-      const pausing = [talk(shared, refuse, "a", cancelled), talk(shared, refuse, "b", cancelled)];
+      const pausing = [
+        talk(shared, refuse, "a", cancelled),
+        talk(shared, refuse, "b", cancelled),
+      ];
       await vi.advanceTimersByTimeAsync(1);
       stopped = true;
       const before = checks;
@@ -1841,16 +1891,21 @@ it("names the provider's error code for a refused request and nothing else of th
     }),
   } as Env;
   const failing = (body: unknown) =>
-    new ProviderGateway(env, async () => Response.json(body, { status: 400 }))
-      .complete({
-        ...request,
-        model: "openai/custom-node-openai/gpt-6-sol",
-      });
+    new ProviderGateway(env, async () =>
+      Response.json(body, { status: 400 }),
+    ).complete({
+      ...request,
+      model: "openai/custom-node-openai/gpt-6-sol",
+    });
   await expect(
-    failing({ error: { code: "context_length_exceeded", message: "secret prompt text" } }),
+    failing({
+      error: { code: "context_length_exceeded", message: "secret prompt text" },
+    }),
   ).rejects.toThrow(/^provider failed \(400 context_length_exceeded\)$/);
   await expect(
-    failing({ error: { code: "has spaces and secrets", type: "invalid_request_error" } }),
+    failing({
+      error: { code: "has spaces and secrets", type: "invalid_request_error" },
+    }),
   ).rejects.toThrow(/^provider failed \(400 invalid_request_error\)$/);
   await expect(failing({ error: { message: "only prose" } })).rejects.toThrow(
     /^provider failed \(400\)$/,
@@ -1862,13 +1917,18 @@ it("marks a provider failure after a reply that may have been billed, and keeps 
     const env = {
       AI_GATEWAY_URL: "https://gateway.ai.cloudflare.com/v1/acct/rio/",
       AI_GATEWAY_TOKEN: "gateway-token",
-      AI_GATEWAY_PROVIDERS: JSON.stringify({ "node-openai": { protocol: "openai" } }),
+      AI_GATEWAY_PROVIDERS: JSON.stringify({
+        "node-openai": { protocol: "openai" },
+      }),
     } as Env;
     // The first reply has usage but no content; the retry is refused with a 503.
     let replies = 0;
     const gateway = new ProviderGateway(env, async () =>
       replies++ === 0
-        ? Response.json({ choices: [{ message: {} }], usage: { prompt_tokens: 9, completion_tokens: 9 } })
+        ? Response.json({
+            choices: [{ message: {} }],
+            usage: { prompt_tokens: 9, completion_tokens: 9 },
+          })
         : new Response(null, { status: 503 }),
     );
     const failed = gateway
@@ -1885,7 +1945,12 @@ it("marks a provider failure after a reply that may have been billed, and keeps 
       gateway: {
         complete: async () => {
           if (calls++ === 0) throw error;
-          return { content: '{"result":["done"]}', input_tokens: 80, output_tokens: 50, cost_usd: null };
+          return {
+            content: '{"result":["done"]}',
+            input_tokens: 80,
+            output_tokens: 50,
+            cost_usd: null,
+          };
         },
       },
       ledger: {
@@ -1913,7 +1978,11 @@ it("reserves no tokens for a call the review's deadline has already passed", asy
   const reserved: number[] = [];
   await expect(
     converse({
-      gateway: { complete: async () => { throw new Error("not sent"); } },
+      gateway: {
+        complete: async () => {
+          throw new Error("not sent");
+        },
+      },
       ledger: {
         remaining: async () => 1000000,
         remainingMs: async () => 0,
@@ -1946,9 +2015,18 @@ it("sends a deliberate one-time request after two corrections, and counts only a
   let turn = 0;
   const result = await converse({
     gateway: {
-      complete: async () => ({ content: replies[turn++], input_tokens: 80, output_tokens: 50, cost_usd: null }),
+      complete: async () => ({
+        content: replies[turn++],
+        input_tokens: 80,
+        output_tokens: 50,
+        cost_usd: null,
+      }),
     },
-    ledger: { remaining: async () => 1000000, reserve: async () => "id", settle: async () => {} },
+    ledger: {
+      remaining: async () => 1000000,
+      reserve: async () => "id",
+      settle: async () => {},
+    },
     actor: "security",
     phase: "generation",
     model: "openrouter/openai/gpt-6.1-sol",
@@ -1980,7 +2058,13 @@ it("checkProfileModels fails upfront on missing aliases and skips disabled steps
     verify: { voters: 2, quorum: 2, fallback_model: "backup" },
     steps: [
       { id: "agents", uses: "rio/agents@0.1.0", needs: [], with: {} },
-      { id: "security", uses: "rio/security@0.2.0", needs: [], with: { enabled: false }, model: "sec" },
+      {
+        id: "security",
+        uses: "rio/security@0.2.0",
+        needs: [],
+        with: { enabled: false },
+        model: "sec",
+      },
       { id: "verify", uses: "rio/verify@0.1.0", needs: ["agents"], with: {} },
     ],
   } as any;
@@ -1989,15 +2073,19 @@ it("checkProfileModels fails upfront on missing aliases and skips disabled steps
   // Disabled security step alias `sec` is ignored when enabled: false.
   expect(() => checkProfileModels(baseEnv, p)).not.toThrow();
 });
-it("paced aborts immediately on >5m retry-after and ProviderGateway surfaces cyber_policy without retry", async () => {
+it("paced aborts immediately on >2m retry-after and ProviderGateway surfaces cyber_policy without retry", async () => {
   await expect(
     converse({
       gateway: {
         complete: async () => {
-          throw new Error("provider failed (429) retry after 600 s");
+          throw new Error("provider failed (429) retry after 180 s");
         },
       },
-      ledger: { remaining: async () => 1000000, reserve: async () => "r1", settle: async () => {} },
+      ledger: {
+        remaining: async () => 1000000,
+        reserve: async () => "r1",
+        settle: async () => {},
+      },
       actor: "voter",
       phase: "verify-disclosed",
       model: "openai/gpt-5",
@@ -2013,7 +2101,12 @@ it("paced aborts immediately on >5m retry-after and ProviderGateway surfaces cyb
     (async () => {
       attempts++;
       return Response.json(
-        { error: { message: "Blocked by cyber_policy", type: "invalid_request_error" } },
+        {
+          error: {
+            message: "Blocked by cyber_policy",
+            type: "invalid_request_error",
+          },
+        },
         { status: 400 },
       );
     }) as typeof fetch,
