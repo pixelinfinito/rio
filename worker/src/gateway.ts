@@ -1165,8 +1165,8 @@ export async function converse(options: {
    * that reasons over a long conversation. The caller's step must outlast it.
    */
   callMs?: number;
-  /** Send a turn once more when its call timed out or the provider failed it. */
-  retryCall?: boolean;
+  /** Send a turn once more when its call timed out or the provider failed it (`"once"` skips the 5xx outage pause loop). */
+  retryCall?: boolean | "once";
 }): Promise<any> {
   const o = options;
   const system = o.system ?? systemPrompt(o.phase, o.singleSystem);
@@ -1188,6 +1188,7 @@ export async function converse(options: {
   for (let turn = 0; turn < maxTurns; turn++) {
     if (await o.cancelled?.()) throw new Error("cancelled");
     const action = async () => {
+      if (await o.cancelled?.()) throw new Error("cancelled");
       const inputBound = tokenBound(system, o.messages);
       const available = Math.min(
         o.allowance.remaining,
@@ -1296,8 +1297,10 @@ export async function converse(options: {
           throw error;
         return send(`${name}-again`).catch(async (again) => {
           // A provider that is briefly unavailable answers both attempts
-          // with a 5xx: one more is sent after a pause.
+          // with a 5xx: one more is sent after a pause, unless the caller
+          // capped recovery to a single retry (`retryCall: "once"`).
           if (
+            o.retryCall === "once" ||
             !PROVIDER_OUTAGE.test(again instanceof Error ? again.message : "")
           )
             throw again;

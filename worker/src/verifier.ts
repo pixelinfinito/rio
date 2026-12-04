@@ -441,7 +441,10 @@ export async function verifyHypothesis(
               call: o.call,
               record: o.record,
               cancelled: o.cancelled,
-              retryCall: active.usingFallback || !o.breaker?.canFallback(),
+              retryCall:
+                active.usingFallback || !o.breaker?.canFallback()
+                  ? ("once" as const)
+                  : false,
               singleSystem: o.prompt?.single,
               compaction: o.prompt?.compaction,
               ...(o.prompt?.cache ? { cache: o.prompt.cache } : {}),

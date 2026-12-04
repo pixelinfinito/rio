@@ -2134,3 +2134,57 @@ it("paced aborts immediately on >2m retry-after and ProviderGateway surfaces cyb
   expect(attempts).toBe(1);
   expect(settled).toBe(1);
 });
+
+it("retryCall 'once' caps 5xx recovery to one retry and skips retry when cancelled", async () => {
+  let calls = 0;
+  await expect(
+    converse({
+      gateway: {
+        complete: async () => {
+          calls++;
+          throw new Error("provider failed (503)");
+        },
+      },
+      ledger: {
+        remaining: async () => 1000000,
+        reserve: async () => `r${calls}`,
+        settle: async () => {},
+      },
+      actor: "voter",
+      phase: "verify-disclosed",
+      model: "openai/gpt-5",
+      allowance: { remaining: 100000 },
+      messages: [{ role: "user", content: "hi" }],
+      dispatch: async () => ({}),
+      retryCall: "once",
+    }),
+  ).rejects.toThrow("provider failed (503)");
+  expect(calls).toBe(2);
+
+  let isCancelled = false;
+  let reserves = 0;
+  await expect(
+    converse({
+      gateway: {
+        complete: async () => {
+          isCancelled = true;
+          throw new Error("The operation was aborted due to timeout");
+        },
+      },
+      ledger: {
+        remaining: async () => 1000000,
+        reserve: async () => `r${++reserves}`,
+        settle: async () => {},
+      },
+      cancelled: async () => isCancelled,
+      actor: "voter",
+      phase: "verify-disclosed",
+      model: "openai/gpt-5",
+      allowance: { remaining: 100000 },
+      messages: [{ role: "user", content: "hi" }],
+      dispatch: async () => ({}),
+      retryCall: "once",
+    }),
+  ).rejects.toThrow("cancelled");
+  expect(reserves).toBe(1);
+});
