@@ -16,6 +16,7 @@ import {
   CONTEXT_BYTES,
   SYMBOL_LINES,
   VerifierBreaker,
+  classifyVerifierFailure,
   blindContext,
   panelOf,
   verifyHypothesis,
@@ -37,6 +38,7 @@ import type {
   Gateway,
   Usage,
   ExecutionResult,
+  ModelRequest,
 } from "../src/types";
 import type { Ledger } from "../src/gateway";
 class MemoryLedger implements Ledger {
@@ -1989,5 +1991,205 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
     expect(result.votes).toHaveLength(1);
     expect(result.votes[0].status).toBe("completed");
     expect(result.verified.evidence_level).toBe("static_proven");
+  });
+
+  it("trips prolonged_outage on >2m 429 retry-after, retries fallback timeouts once, and recovers from blind token exhaustion", async () => {
+    // 1) 429 with retry-after > 120s trips immediately; <= 120s stays transient.
+    expect(
+      classifyVerifierFailure("provider failed (429) retry after 180 s"),
+    ).toBe("prolonged_outage");
+    expect(
+      classifyVerifierFailure("provider failed (429) retry after 60 s"),
+    ).toBe("transient");
+    const breaker = new VerifierBreaker("openai/primary", "anthropic/backup");
+    expect(
+      breaker.recordFailure(
+        "openai/primary",
+        "provider failed (429) retry after 180 s",
+      ),
+    ).toBe(true);
+    expect(breaker.activeModel()).toEqual({
+      model: "anthropic/backup",
+      usingFallback: true,
+    });
+
+    // 2) A single timeout on the fallback voter retries once via retryCall and completes.
+    const singleVoterProfile = {
+      ...profile,
+      verify: { voters: 1, quorum: 1, blind_mode: "full" as const },
+    };
+    const ctx = {
+      snapshot,
+      head: graphs.head,
+      executions: {},
+      guidance: [],
+    };
+    let fbCalls = 0;
+    const timeoutRes = await verifyHypothesis({
+      profile: singleVoterProfile,
+      hypothesis,
+      intent: "Fix behavior",
+      guidance: [],
+      snapshot,
+      context: ctx,
+      breaker,
+      gateway: {
+        async complete(req) {
+          expect(req.model).toBe("anthropic/backup");
+          fbCalls++;
+          if (fbCalls === 1)
+            throw new Error("The operation was aborted due to timeout");
+          const disclosed = req.messages.some(
+            (m) =>
+              typeof m.content === "string" &&
+              m.content.includes("Verify this hypothesis."),
+          );
+          if (!disclosed) return voterResponse([]);
+          return voterResponse({
+            evidence_level: "static_proven",
+            evidence: [
+              {
+                kind: "code",
+                version: "head",
+                path: "src/a.ts",
+                node_ids: ["h"],
+                demonstrates: "regression",
+              },
+            ],
+          });
+        },
+      },
+      ledger: new MemoryLedger(),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 500_000,
+      save: async () => {},
+    });
+    expect(fbCalls).toBe(3);
+    expect(timeoutRes.votes).toHaveLength(1);
+    expect(timeoutRes.votes[0].status).toBe("completed");
+    expect(timeoutRes.verified.evidence_level).toBe("static_proven");
+
+    // 3) Voter-local token exhaustion after blind tool inspection compacts and proceeds to disclosed verdict.
+    let blindStep = 0;
+    let disclosedHistory: ModelRequest["messages"] | undefined;
+    const blindRecover = await verifyHypothesis({
+      profile: singleVoterProfile,
+      hypothesis,
+      intent: "Fix behavior",
+      guidance: [],
+      snapshot,
+      context: ctx,
+      gateway: {
+        async complete(req) {
+          const disclosed = req.messages.some(
+            (m) =>
+              typeof m.content === "string" &&
+              m.content.includes("Verify this hypothesis."),
+          );
+          if (disclosed) {
+            disclosedHistory = structuredClone(req.messages);
+            return voterResponse({
+              evidence_level: "static_proven",
+              evidence: [
+                {
+                  kind: "code",
+                  version: "head",
+                  path: "src/a.ts",
+                  node_ids: ["h"],
+                  demonstrates: "regression",
+                },
+              ],
+            });
+          }
+          blindStep++;
+          if (blindStep === 1) {
+            return {
+              content: JSON.stringify({
+                tools: [
+                  {
+                    name: "read_file",
+                    args: { path: "src/a.ts", version: "head" },
+                  },
+                ],
+              }),
+              input_tokens: 12_000,
+              output_tokens: 5_000,
+              cost_usd: 0.01,
+            };
+          }
+          throw new Error("token budget exhausted");
+        },
+      },
+      ledger: new MemoryLedger(1_000_000),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 18_000,
+      save: async () => {},
+    });
+    expect(blindStep).toBe(1);
+    expect(disclosedHistory).toBeDefined();
+    expect(
+      disclosedHistory!.some(
+        (m) =>
+          m.role === "user" &&
+          typeof m.content === "string" &&
+          m.content.includes('"tool_results"'),
+      ),
+    ).toBe(true);
+    expect(
+      disclosedHistory!.some(
+        (m) =>
+          m.role === "assistant" &&
+          m.content === JSON.stringify({ result: [] }),
+      ),
+    ).toBe(true);
+    expect(blindRecover.votes).toHaveLength(1);
+    expect(blindRecover.votes[0].status).toBe("completed");
+    expect(blindRecover.verified.evidence_level).toBe("static_proven");
+
+    // 4) Provider accounting violation ("provider exceeded token allowance") is never swallowed by blind recovery.
+    let allowanceStep = 0;
+    const providerViolation = await verifyHypothesis({
+      profile: singleVoterProfile,
+      hypothesis,
+      intent: "Fix behavior",
+      guidance: [],
+      snapshot,
+      context: ctx,
+      gateway: {
+        async complete() {
+          allowanceStep++;
+          if (allowanceStep === 1) {
+            return {
+              content: JSON.stringify({
+                tools: [
+                  {
+                    name: "read_file",
+                    args: { path: "src/a.ts", version: "head" },
+                  },
+                ],
+              }),
+              input_tokens: 100,
+              output_tokens: 30,
+              cost_usd: 0.001,
+            };
+          }
+          return {
+            content: JSON.stringify({ result: [] }),
+            input_tokens: 90_000,
+            output_tokens: 20_000,
+            cost_usd: 0.1,
+          };
+        },
+      },
+      ledger: new MemoryLedger(1_000_000),
+      tools: () => new Tools(snapshot, graphs, undefined),
+      verifyTokens: 50_000,
+      save: async () => {},
+    });
+    expect(providerViolation.votes).toHaveLength(1);
+    expect(providerViolation.votes[0].status).toBe("exhausted");
+    expect(providerViolation.votes[0].error).toBe(
+      "provider exceeded token allowance",
+    );
   });
 });

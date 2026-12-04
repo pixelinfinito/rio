@@ -37,6 +37,11 @@ const STRAY_TAIL = 40;
 export const MODEL_CALL_MS = 180000;
 /** Pause before the single retry of a transient provider failure. */
 const RETRY_DELAY_MS = 2000;
+/**
+ * Rate-limit retry-after beyond which a provider is treated as out for this
+ * review (aborting rate-limit pacing and tripping verifier fallback at once).
+ */
+export const PROLONGED_RATE_LIMIT_MS = 120_000;
 const BUILT_IN = ["anthropic", "openai", "openrouter"];
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 /** Joins URL parts with exactly one slash between them. */
@@ -309,8 +314,11 @@ export function cacheCapability(
 const EPHEMERAL = { type: "ephemeral" } as const;
 /** Text blocks split after each cached part; the last block of a cached part is marked. */
 function blocks(content: Content, marked = false) {
-  const out: { type: "text"; text: string; cache_control?: typeof EPHEMERAL }[] =
-    [];
+  const out: {
+    type: "text";
+    text: string;
+    cache_control?: typeof EPHEMERAL;
+  }[] = [];
   let text = "";
   for (const p of typeof content === "string"
     ? [{ text: content, cache: marked || undefined }]
@@ -348,7 +356,8 @@ export function renderPrompt(
       typeof content === "string"
         ? [{ type: "text" as const, text: content }]
         : content;
-    const last = text.at(-1) as { cache_control?: typeof EPHEMERAL } | undefined;
+    const last = text.at(-1) as
+      { cache_control?: typeof EPHEMERAL } | undefined;
     const marked = anthropic && !!last?.cache_control;
     if (marked) delete last!.cache_control;
     return [
@@ -496,11 +505,7 @@ export class ProviderGateway implements Gateway {
     const capability = request.cache
       ? cacheCapability(this.env, request.model, request.cache.classes)
       : "none";
-    const { system, messages } = renderPrompt(
-      request,
-      capability,
-      anthropic,
-    );
+    const { system, messages } = renderPrompt(request, capability, anthropic);
     // Stop sequences go only to Claude models: they are the ones that slip into
     // the markup a stop ends, and other routes may refuse the parameter.
     const stop = request.stop?.length && /claude/i.test(model) && request.stop;
@@ -551,7 +556,10 @@ export class ProviderGateway implements Gateway {
             .map((b: any) => b.text)
             .join("\n")
         : result.choices?.[0]?.message?.content;
-      invariant(typeof content === "string", "provider omitted content or usage");
+      invariant(
+        typeof content === "string",
+        "provider omitted content or usage",
+      );
       // Invalid cache fields on a verified route throw a message the retry rule
       // below does not match: the reply was billed, so it is never sent again.
       const usage = normalizeUsage(protocol, result.usage, convention);
@@ -1038,12 +1046,15 @@ async function paced<T>(
         throw error;
       const now = Date.now();
       limit.since ??= now;
-      const least = Math.max(RATE_LIMIT_PAUSES_MS[strike], retryAfterMs(message));
+      const least = Math.max(
+        RATE_LIMIT_PAUSES_MS[strike],
+        retryAfterMs(message),
+      );
       const wait = least + Math.random() * RATE_LIMIT_PAUSES_MS[strike];
       // Refusals that outlast the pauses, or a wait past the review's
       // deadline, end the turn now.
       if (
-        least > 300_000 ||
+        least > PROLONGED_RATE_LIMIT_MS ||
         wait > RATE_LIMIT_SPAN_MS ||
         now - limit.since >= RATE_LIMIT_SPAN_MS ||
         ((await ledger.remainingMs?.()) ?? Infinity) <= wait
@@ -1154,8 +1165,8 @@ export async function converse(options: {
    * that reasons over a long conversation. The caller's step must outlast it.
    */
   callMs?: number;
-  /** Send a turn once more when its call timed out or the provider failed it. */
-  retryCall?: boolean;
+  /** Send a turn once more when its call timed out or the provider failed it (`"once"` skips the 5xx outage pause loop). */
+  retryCall?: boolean | "once";
 }): Promise<any> {
   const o = options;
   const system = o.system ?? systemPrompt(o.phase, o.singleSystem);
@@ -1177,6 +1188,7 @@ export async function converse(options: {
   for (let turn = 0; turn < maxTurns; turn++) {
     if (await o.cancelled?.()) throw new Error("cancelled");
     const action = async () => {
+      if (await o.cancelled?.()) throw new Error("cancelled");
       const inputBound = tokenBound(system, o.messages);
       const available = Math.min(
         o.allowance.remaining,
@@ -1285,8 +1297,12 @@ export async function converse(options: {
           throw error;
         return send(`${name}-again`).catch(async (again) => {
           // A provider that is briefly unavailable answers both attempts
-          // with a 5xx: one more is sent after a pause.
-          if (!PROVIDER_OUTAGE.test(again instanceof Error ? again.message : ""))
+          // with a 5xx: one more is sent after a pause, unless the caller
+          // capped recovery to a single retry (`retryCall: "once"`).
+          if (
+            o.retryCall === "once" ||
+            !PROVIDER_OUTAGE.test(again instanceof Error ? again.message : "")
+          )
             throw again;
           let failed: unknown = again;
           for (const [index, pause] of RETRY_PAUSES_MS.entries()) {
@@ -1350,8 +1366,8 @@ export async function converse(options: {
           error instanceof Refused
             ? error.correction
             : resultSchema
-          ? `${REPAIR} The result must match the requested result schema, including its exact field names and allowed enum values.${o.resultShape ? ` ${o.resultShape}` : ""}`
-          : REPAIR,
+              ? `${REPAIR} The result must match the requested result schema, including its exact field names and allowed enum values.${o.resultShape ? ` ${o.resultShape}` : ""}`
+              : REPAIR,
       });
     };
     let parsed: any;
@@ -1504,7 +1520,10 @@ export function systemPrompt(phase: string, single = false): PromptPart[] {
   ];
 }
 /** An upper bound of a request's input tokens. */
-export function tokenBound(system: Content, messages: ModelRequest["messages"]) {
+export function tokenBound(
+  system: Content,
+  messages: ModelRequest["messages"],
+) {
   // UTF-8 byte count bounds text tokenization across supported providers. Include chat framing.
   return (
     new TextEncoder().encode(
@@ -1520,7 +1539,8 @@ export function tokenBound(system: Content, messages: ModelRequest["messages"]) 
   );
 }
 /** Whether a request with this input bound may be sent within `available` tokens. */
-export const fits = (available: number, bound: number) => available > bound + 16;
+export const fits = (available: number, bound: number) =>
+  available > bound + 16;
 /** The vote-answer schema, sent with the disclosure under `verifier-system`. */
 export const VOTE_SCHEMA = `Verification result schema: ${JSON.stringify(voteSchema)}`;
 /** Conversation bytes above which earlier tool results are elided. */
