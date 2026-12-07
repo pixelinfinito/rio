@@ -87,7 +87,11 @@ import {
 } from "./contracts";
 import { applicability, catalog, changeContext, traceInputs } from "./catalogs";
 import { triage, type Plan } from "./triage";
-import { VerifierBreaker, verifyHypothesis } from "./verifier";
+import {
+  VerifierBreaker,
+  classifyVerifierFailure,
+  verifyHypothesis,
+} from "./verifier";
 import {
   classId,
   consolidate,
@@ -808,6 +812,8 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
     let council: CouncilOutcome | undefined;
     let effectiveProfile = submission.profile;
     let cyberPolicyRefusal = false;
+    let securityFallback:
+      { from: string; to: string; reason: string } | undefined;
     // Per-review verifier circuit breaker shared across verify batches.
     const primaryVerifierAlias =
       submission.profile.verify.model ??
@@ -2085,6 +2091,8 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
               partial: false,
               generated: false,
               cyber_policy_refusal: false,
+              fallback: undefined as
+                { from: string; to: string; reason: string } | undefined,
               coverage: undefined as SecurityCoverage | undefined,
             };
             // The agent result cache: per hunk (including per-part runs, keyed
@@ -2243,26 +2251,33 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                 };
               }
             }
-            let serial = 0;
-            const tools = new Tools(
-              snapshot,
-              graphs,
-              runAllowed(
-                agent,
-                submission.fork,
-                config.run ??
-                  (Array.isArray(config.tools)
-                    ? config.tools.includes("run")
-                    : undefined),
-              )
-                ? (cmd, v) =>
-                    execute(`${s.id}-${label}-${serial++}`, "run", cmd, v)
-                : undefined,
-              2,
-              2000,
-              Array.isArray(config.tools) ? config.tools : undefined,
-              toolOptions,
-            );
+            const makeTools = (suffix: string) => {
+              let serial = 0;
+              return new Tools(
+                snapshot,
+                graphs,
+                runAllowed(
+                  agent,
+                  submission.fork,
+                  config.run ??
+                    (Array.isArray(config.tools)
+                      ? config.tools.includes("run")
+                      : undefined),
+                )
+                  ? (cmd, v) =>
+                      execute(
+                        `${s.id}-${label}${suffix}-${serial++}`,
+                        "run",
+                        cmd,
+                        v,
+                      )
+                  : undefined,
+                2,
+                2000,
+                Array.isArray(config.tools) ? config.tools : undefined,
+                toolOptions,
+              );
+            };
             const roundContext = diffOnly
               ? `\nThis is round ${lineage!.round} of a review lineage. Review ONLY the incremental change between the previously reviewed head and the new head shown below (base is the previously reviewed head); do not re-derive earlier findings, which are listed with their current states for context.\n${dataBlock(
                   "previous round findings",
@@ -2284,29 +2299,30 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             const intent = diffOnly
               ? (lineage!.intent ?? submission.intent)
               : submission.intent;
-            const partition = partitions.for(model);
-            const prompt = generationPrompt({
-              agent,
-              instructions,
-              round: roundContext + others,
-              intent: dataBlock("intent", filteredLines(intent.split("\n"))),
-              focus: dataBlock("suggested_focus", scope.focus),
-              graph: dataBlock("graph excerpt", promptGraph(graphs)),
-              changed: dataBlock(
-                "change diff",
-                // Every turn sends the first message again: the diff takes no
-                // more than an eighth of the agent's tokens.
-                await changedCode(scope.changed, reviewed.snapshot, diffBudget),
-              ),
-              checks: dataBlock("deterministic checks", report.checks),
-              data: agentData,
-              guidance: guidanceBlock(
-                submission.owner_guidance,
-                reviewed.focus,
-              ),
-              partition,
-              order: enabled(promptConfig, "agent-order"),
-            });
+            const changedBlock = dataBlock(
+              "change diff",
+              // Every turn sends the first message again: the diff takes no
+              // more than an eighth of the agent's tokens.
+              await changedCode(scope.changed, reviewed.snapshot, diffBudget),
+            );
+            const makePrompt = (partition: string) =>
+              generationPrompt({
+                agent,
+                instructions,
+                round: roundContext + others,
+                intent: dataBlock("intent", filteredLines(intent.split("\n"))),
+                focus: dataBlock("suggested_focus", scope.focus),
+                graph: dataBlock("graph excerpt", promptGraph(graphs)),
+                changed: changedBlock,
+                checks: dataBlock("deterministic checks", report.checks),
+                data: agentData,
+                guidance: guidanceBlock(
+                  submission.owner_guidance,
+                  reviewed.focus,
+                ),
+                partition,
+                order: enabled(promptConfig, "agent-order"),
+              });
             const named = several ? { agent, model: alias } : { agent };
             await step.do(`agent-started-${s.id}-${label}`, () =>
               store.event(id, "agent:started", named),
@@ -2330,16 +2346,37 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                   .accepted,
                 { catalogItems: new Set(applicable.map((i) => i.id)) },
               );
-            try {
-              output = await converse({
+            const envSecurityFallback =
+              this.env.SECURITY_FALLBACK_MODEL?.trim();
+            const profileSecurityFallbackAlias =
+              typeof s.with.fallback_model === "string"
+                ? s.with.fallback_model.trim()
+                : undefined;
+            const securityFallbackModel =
+              agent === "security"
+                ? profileSecurityFallbackAlias
+                  ? submission.profile.models[profileSecurityFallbackAlias]
+                  : envSecurityFallback
+                    ? (submission.profile.models[envSecurityFallback] ??
+                      envSecurityFallback)
+                    : undefined
+                : undefined;
+            const runGeneration = (
+              actorSuffix: string,
+              runModel: string,
+              runRetryCall: boolean | "once",
+            ) => {
+              const runPartition = partitions.for(runModel);
+              const runTools = makeTools(actorSuffix);
+              return converse({
                 gateway,
                 ledger,
-                actor: `${s.id}-${label}`,
+                actor: `${s.id}-${label}${actorSuffix}`,
                 phase: "generation",
-                model,
+                model: runModel,
                 allowance: { remaining: agentTokens },
-                messages: [{ role: "user", content: prompt }],
-                dispatch: tools.dispatch.bind(tools),
+                messages: [{ role: "user", content: makePrompt(runPartition) }],
+                dispatch: runTools.dispatch.bind(runTools),
                 call,
                 record,
                 cancelled: () => store.cancelled(id),
@@ -2347,7 +2384,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                   classes: promptConfig.cache,
                   key: promptCacheKey(load.tenant, id, "generation"),
                 },
-                redact: [partition],
+                redact: [runPartition],
                 compaction: enabled(promptConfig, "compaction"),
                 // A security result without its lists is asked for again, within
                 // the conversation's repair limits, before the agent fails.
@@ -2360,7 +2397,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                       turnNotice: true,
                       history: SECURITY_HISTORY,
                       callMs: SECURITY_CALL_MS,
-                      retryCall: true,
+                      retryCall: runRetryCall,
                       validateResult: async (value: any, state) => {
                         invariant(securityResult(value), SECURITY_RESULT);
                         // The list's limit is checked here, so a result over
@@ -2420,6 +2457,17 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                       retryCall: true,
                     }),
               });
+            };
+            const hasSecurityFallback =
+              agent === "security" &&
+              !!securityFallbackModel &&
+              securityFallbackModel !== model;
+            try {
+              output = await runGeneration(
+                "",
+                model,
+                hasSecurityFallback ? "once" : true,
+              );
             } catch (error) {
               const message = error instanceof Error ? error.message : "";
               if (/cancel/.test(message)) throw error;
@@ -2427,39 +2475,102 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                 message,
               );
               const cyberPolicy = /cyber_policy/i.test(message);
-              if (cyberPolicy) review.cyber_policy_refusal = true;
-              if (firstResult) output = firstResult;
-              else if (agent === "security") {
-                // An exhausted budget or a failed conversation leaves the items
-                // unassessed, never passed.
-                output = {
-                  hypotheses: [],
-                  assessed: [],
-                  unassessed: applicable.map((i) => ({
-                    item: i.id,
-                    reason: budget ? "budget" : "tools_unavailable",
-                  })),
-                };
-              }
-              // The request budget is the platform's, not the profile's: its
-              // end is told as a failure for the security agent too.
-              if (
+              const canFallbackSecurity =
+                hasSecurityFallback &&
                 !firstResult &&
-                (agent !== "security" ||
-                  !budget ||
-                  message.includes(REQUESTS_EXHAUSTED))
-              ) {
-                // One agent's failure ends only that agent; the others' work and
-                // the deterministic results stay in a partial report.
-                review.partial = true;
-                review.notes.push(
-                  cyberPolicy
-                    ? `${who} refused under provider cyber_policy; its unassessed items are recorded.`
-                    : `${who} failed: ${redact(message).slice(0, 200)}; its findings are missing from this review.`,
-                );
-                if (agent !== "security") {
-                  await finished(0);
-                  return review;
+                !budget &&
+                !message.includes(REQUESTS_EXHAUSTED) &&
+                (cyberPolicy || classifyVerifierFailure(message) !== null);
+              if (canFallbackSecurity) {
+                const cleanReason = redact(message)
+                  .replace(/\s+/g, " ")
+                  .trim()
+                  .slice(0, 120);
+                try {
+                  output = await runGeneration(
+                    "-fb",
+                    securityFallbackModel!,
+                    true,
+                  );
+                  review.fallback = {
+                    from: model,
+                    to: securityFallbackModel!,
+                    reason: cleanReason || "provider failed",
+                  };
+                  review.notes.push(
+                    `${who} switched to fallback model ${securityFallbackModel} after ${review.fallback.reason}.`,
+                  );
+                } catch (fbError) {
+                  const fbMsg = fbError instanceof Error ? fbError.message : "";
+                  if (/cancel/.test(fbMsg)) throw fbError;
+                  const fbBudget = /budget exhausted|turn limit exhausted/.test(
+                    fbMsg,
+                  );
+                  const fbCyberPolicy = /cyber_policy/i.test(fbMsg);
+                  if (firstResult) {
+                    output = firstResult;
+                    review.fallback = {
+                      from: model,
+                      to: securityFallbackModel!,
+                      reason: cleanReason || "provider failed",
+                    };
+                    review.notes.push(
+                      `${who} switched to fallback model ${securityFallbackModel} after ${review.fallback.reason}.`,
+                    );
+                  } else {
+                    if (cyberPolicy || fbCyberPolicy)
+                      review.cyber_policy_refusal = true;
+                    output = {
+                      hypotheses: [],
+                      assessed: [],
+                      unassessed: applicable.map((i) => ({
+                        item: i.id,
+                        reason: fbBudget ? "budget" : "tools_unavailable",
+                      })),
+                    };
+                    if (!fbBudget || fbMsg.includes(REQUESTS_EXHAUSTED)) {
+                      review.partial = true;
+                      review.notes.push(
+                        `${who} failed (${cleanReason || "provider failed"}) and fallback ${securityFallbackModel} failed (${redact(fbMsg).slice(0, 120)}); its unassessed items are recorded.`,
+                      );
+                    }
+                  }
+                }
+              } else {
+                if (cyberPolicy) review.cyber_policy_refusal = true;
+                if (firstResult) output = firstResult;
+                else if (agent === "security") {
+                  // An exhausted budget or a failed conversation leaves the items
+                  // unassessed, never passed.
+                  output = {
+                    hypotheses: [],
+                    assessed: [],
+                    unassessed: applicable.map((i) => ({
+                      item: i.id,
+                      reason: budget ? "budget" : "tools_unavailable",
+                    })),
+                  };
+                }
+                // The request budget is the platform's, not the profile's: its
+                // end is told as a failure for the security agent too.
+                if (
+                  !firstResult &&
+                  (agent !== "security" ||
+                    !budget ||
+                    message.includes(REQUESTS_EXHAUSTED))
+                ) {
+                  // One agent's failure ends only that agent; the others' work and
+                  // the deterministic results stay in a partial report.
+                  review.partial = true;
+                  review.notes.push(
+                    cyberPolicy
+                      ? `${who} refused under provider cyber_policy; its unassessed items are recorded.`
+                      : `${who} failed: ${redact(message).slice(0, 200)}; its findings are missing from this review.`,
+                  );
+                  if (agent !== "security") {
+                    await finished(0);
+                    return review;
+                  }
                 }
               }
             }
@@ -2594,6 +2705,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           for (const review of reviews) {
             if (review.partial) report.status = "partial";
             if (review.cyber_policy_refusal) cyberPolicyRefusal = true;
+            if (review.fallback) securityFallback = review.fallback;
             report.footer.notes.push(...review.notes);
             rejected.push(...review.rejected);
           }
@@ -3050,6 +3162,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           : {}),
         ...(rejected.length ? { rejected } : {}),
         ...(cyberPolicyRefusal ? { cyber_policy_refusal: true } : {}),
+        ...(securityFallback ? { security_fallback: securityFallback } : {}),
         ...(raisedUnder.size
           ? { raised_under: Object.fromEntries(raisedUnder) }
           : {}),

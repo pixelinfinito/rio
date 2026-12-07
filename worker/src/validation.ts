@@ -295,11 +295,19 @@ export function validateSubmission(value: any): asserts value is Submission {
     !fallbackAlias || value.profile.models[fallbackAlias],
     "unknown verifier fallback alias",
   );
+  for (const step of value.profile.steps)
+    if (step.uses.startsWith("rio/security@")) {
+      const secFallback = step.with?.fallback_model;
+      invariant(
+        secFallback === undefined ||
+          (typeof secFallback === "string" &&
+            value.profile.models[secFallback]),
+        "unknown security fallback alias",
+      );
+    }
   invariant(
     value.profile.verify.blind_mode === undefined ||
-      ["full", "defects_only", "off"].includes(
-        value.profile.verify.blind_mode,
-      ),
+      ["full", "defects_only", "off"].includes(value.profile.verify.blind_mode),
     "invalid verify blind_mode",
   );
   invariant(

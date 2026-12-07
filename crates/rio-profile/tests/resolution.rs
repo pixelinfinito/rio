@@ -742,6 +742,33 @@ fn verify_blind_mode_fallback_model_and_security_follow_up_defaults() {
 
     write(
         root.path(),
+        "valid-security-fallback.yaml",
+        "version: 1\nname: valid-security-fallback\nextends: rio/base\nmodels: {default: openai/m1, verifier: anthropic/v1, backup: openai/gpt-6.2-sol}\nsteps:\n  - {id: prepare, uses: rio/prepare@0.1.0, with: {exclude: []}}\n  - {id: checks, uses: rio/checks@0.1.0, needs: [prepare], with: {}}\n  - {id: graph, uses: rio/graph@0.1.0, needs: [prepare], with: {}}\n  - {id: triage, uses: rio/triage@0.1.0, needs: [checks, graph], rules: []}\n  - {id: security, uses: rio/security@0.2.0, needs: [triage], with: {enabled: true, fallback_model: backup}}\n  - {id: verify, uses: rio/verify@0.1.0, needs: [security]}\n",
+    );
+    let sec_resolved = loader(root.path())
+        .load(Some("valid-security-fallback.yaml"))
+        .unwrap();
+    let sec_step = sec_resolved
+        .profile
+        .steps
+        .iter()
+        .find(|s| s.uses.starts_with("rio/security@"))
+        .unwrap();
+    assert_eq!(sec_step.options["fallback_model"], json!("backup"));
+
+    write(
+        root.path(),
+        "bad-security-fallback.yaml",
+        "version: 1\nname: bad-security-fallback\nextends: rio/base\nsteps:\n  - {id: prepare, uses: rio/prepare@0.1.0, with: {exclude: []}}\n  - {id: checks, uses: rio/checks@0.1.0, needs: [prepare], with: {}}\n  - {id: graph, uses: rio/graph@0.1.0, needs: [prepare], with: {}}\n  - {id: triage, uses: rio/triage@0.1.0, needs: [checks, graph], rules: []}\n  - {id: security, uses: rio/security@0.2.0, needs: [triage], with: {enabled: true, fallback_model: missing}}\n  - {id: verify, uses: rio/verify@0.1.0, needs: [security]}\n",
+    );
+    let sec_err = loader(root.path())
+        .load(Some("bad-security-fallback.yaml"))
+        .unwrap_err()
+        .to_string();
+    assert!(sec_err.contains("fallback_model"), "{sec_err}");
+
+    write(
+        root.path(),
         "non-independent-fallback.yaml",
         "version: 1\nname: non-independent-fallback\nextends: rio/base\nmodels: {default: openai/m1, verifier: anthropic/v1, backup: openai/m1}\nverify: {voters: 1, quorum: 1, fallback_model: backup}\n",
     );

@@ -98613,6 +98613,12 @@ const schema65 = {
       enum: ["owasp-top10-2025", "asvs-5.0"],
       default: "owasp-top10-2025",
     },
+    fallback_model: {
+      type: "string",
+      minLength: 1,
+      description:
+        "Fallback model alias from models used if the primary security model is unavailable, rate-limited, or refused under cyber_policy",
+    },
     fail_on: {
       type: "object",
       properties: {
@@ -98682,6 +98688,7 @@ function validate43(
         key0 === "challenge" ||
         key0 === "max_defects" ||
         key0 === "catalog" ||
+        key0 === "fallback_model" ||
         key0 === "fail_on"
       )) {
         const err0 = {
@@ -98826,10 +98833,44 @@ function validate43(
         errors++;
       }
     }
+    if (data.fallback_model !== undefined) {
+      let data6 = data.fallback_model;
+      if (typeof data6 === "string") {
+        if (func2(data6) < 1) {
+          const err8 = {
+            instancePath: instancePath + "/fallback_model",
+            schemaPath: "#/properties/fallback_model/minLength",
+            keyword: "minLength",
+            params: { limit: 1 },
+            message: "must NOT have fewer than 1 characters",
+          };
+          if (vErrors === null) {
+            vErrors = [err8];
+          } else {
+            vErrors.push(err8);
+          }
+          errors++;
+        }
+      } else {
+        const err9 = {
+          instancePath: instancePath + "/fallback_model",
+          schemaPath: "#/properties/fallback_model/type",
+          keyword: "type",
+          params: { type: "string" },
+          message: "must be string",
+        };
+        if (vErrors === null) {
+          vErrors = [err9];
+        } else {
+          vErrors.push(err9);
+        }
+        errors++;
+      }
+    }
     if (data.fail_on !== undefined) {
-      let data6 = data.fail_on;
-      if (data6 && typeof data6 == "object" && !Array.isArray(data6)) {
-        for (const key1 in data6) {
+      let data7 = data.fail_on;
+      if (data7 && typeof data7 == "object" && !Array.isArray(data7)) {
+        for (const key1 in data7) {
           if (!(
             key1 === "evidence" ||
             key1 === "categories" ||
@@ -98838,7 +98879,7 @@ function validate43(
             key1 === "incomplete" ||
             key1 === "required_checks"
           )) {
-            const err8 = {
+            const err10 = {
               instancePath: instancePath + "/fail_on",
               schemaPath: "#/properties/fail_on/additionalProperties",
               keyword: "additionalProperties",
@@ -98846,22 +98887,22 @@ function validate43(
               message: "must NOT have additional properties",
             };
             if (vErrors === null) {
-              vErrors = [err8];
+              vErrors = [err10];
             } else {
-              vErrors.push(err8);
+              vErrors.push(err10);
             }
             errors++;
           }
         }
-        if (data6.evidence !== undefined) {
-          let data7 = data6.evidence;
+        if (data7.evidence !== undefined) {
+          let data8 = data7.evidence;
           if (!(
-            data7 === "reproduced" ||
-            data7 === "static_proven" ||
-            data7 === "plausible" ||
-            data7 === "refuted"
+            data8 === "reproduced" ||
+            data8 === "static_proven" ||
+            data8 === "plausible" ||
+            data8 === "refuted"
           )) {
-            const err9 = {
+            const err11 = {
               instancePath: instancePath + "/fail_on/evidence",
               schemaPath: "#/properties/fail_on/properties/evidence/enum",
               keyword: "enum",
@@ -98872,25 +98913,25 @@ function validate43(
               message: "must be equal to one of the allowed values",
             };
             if (vErrors === null) {
-              vErrors = [err9];
+              vErrors = [err11];
             } else {
-              vErrors.push(err9);
+              vErrors.push(err11);
             }
             errors++;
           }
         }
-        if (data6.categories !== undefined) {
-          let data8 = data6.categories;
-          if (Array.isArray(data8)) {
-            const len0 = data8.length;
+        if (data7.categories !== undefined) {
+          let data9 = data7.categories;
+          if (Array.isArray(data9)) {
+            const len0 = data9.length;
             for (let i0 = 0; i0 < len0; i0++) {
-              let data9 = data8[i0];
+              let data10 = data9[i0];
               if (!(
-                data9 === "defect" ||
-                data9 === "risk" ||
-                data9 === "security"
+                data10 === "defect" ||
+                data10 === "risk" ||
+                data10 === "security"
               )) {
-                const err10 = {
+                const err12 = {
                   instancePath: instancePath + "/fail_on/categories/" + i0,
                   schemaPath:
                     "#/properties/fail_on/properties/categories/items/enum",
@@ -98903,20 +98944,20 @@ function validate43(
                   message: "must be equal to one of the allowed values",
                 };
                 if (vErrors === null) {
-                  vErrors = [err10];
+                  vErrors = [err12];
                 } else {
-                  vErrors.push(err10);
+                  vErrors.push(err12);
                 }
                 errors++;
               }
             }
-            let i1 = data8.length;
+            let i1 = data9.length;
             let j0;
             if (i1 > 1) {
               outer0: for (; i1--;) {
                 for (j0 = i1; j0--;) {
-                  if (func0(data8[i1], data8[j0])) {
-                    const err11 = {
+                  if (func0(data9[i1], data9[j0])) {
+                    const err13 = {
                       instancePath: instancePath + "/fail_on/categories",
                       schemaPath:
                         "#/properties/fail_on/properties/categories/uniqueItems",
@@ -98930,9 +98971,9 @@ function validate43(
                         " are identical)",
                     };
                     if (vErrors === null) {
-                      vErrors = [err11];
+                      vErrors = [err13];
                     } else {
-                      vErrors.push(err11);
+                      vErrors.push(err13);
                     }
                     errors++;
                     break outer0;
@@ -98941,7 +98982,7 @@ function validate43(
               }
             }
           } else {
-            const err12 = {
+            const err14 = {
               instancePath: instancePath + "/fail_on/categories",
               schemaPath: "#/properties/fail_on/properties/categories/type",
               keyword: "type",
@@ -98949,27 +98990,27 @@ function validate43(
               message: "must be array",
             };
             if (vErrors === null) {
-              vErrors = [err12];
+              vErrors = [err14];
             } else {
-              vErrors.push(err12);
+              vErrors.push(err14);
             }
             errors++;
           }
         }
-        if (data6.states !== undefined) {
-          let data10 = data6.states;
-          if (Array.isArray(data10)) {
-            const len1 = data10.length;
+        if (data7.states !== undefined) {
+          let data11 = data7.states;
+          if (Array.isArray(data11)) {
+            const len1 = data11.length;
             for (let i2 = 0; i2 < len1; i2++) {
-              let data11 = data10[i2];
+              let data12 = data11[i2];
               if (!(
-                data11 === "new" ||
-                data11 === "worsened" ||
-                data11 === "pre-existing" ||
-                data11 === "fixed" ||
-                data11 === "unclassified"
+                data12 === "new" ||
+                data12 === "worsened" ||
+                data12 === "pre-existing" ||
+                data12 === "fixed" ||
+                data12 === "unclassified"
               )) {
-                const err13 = {
+                const err15 = {
                   instancePath: instancePath + "/fail_on/states/" + i2,
                   schemaPath:
                     "#/properties/fail_on/properties/states/items/enum",
@@ -98981,20 +99022,20 @@ function validate43(
                   message: "must be equal to one of the allowed values",
                 };
                 if (vErrors === null) {
-                  vErrors = [err13];
+                  vErrors = [err15];
                 } else {
-                  vErrors.push(err13);
+                  vErrors.push(err15);
                 }
                 errors++;
               }
             }
-            let i3 = data10.length;
+            let i3 = data11.length;
             let j1;
             if (i3 > 1) {
               outer1: for (; i3--;) {
                 for (j1 = i3; j1--;) {
-                  if (func0(data10[i3], data10[j1])) {
-                    const err14 = {
+                  if (func0(data11[i3], data11[j1])) {
+                    const err16 = {
                       instancePath: instancePath + "/fail_on/states",
                       schemaPath:
                         "#/properties/fail_on/properties/states/uniqueItems",
@@ -99008,9 +99049,9 @@ function validate43(
                         " are identical)",
                     };
                     if (vErrors === null) {
-                      vErrors = [err14];
+                      vErrors = [err16];
                     } else {
-                      vErrors.push(err14);
+                      vErrors.push(err16);
                     }
                     errors++;
                     break outer1;
@@ -99019,7 +99060,7 @@ function validate43(
               }
             }
           } else {
-            const err15 = {
+            const err17 = {
               instancePath: instancePath + "/fail_on/states",
               schemaPath: "#/properties/fail_on/properties/states/type",
               keyword: "type",
@@ -99027,22 +99068,22 @@ function validate43(
               message: "must be array",
             };
             if (vErrors === null) {
-              vErrors = [err15];
+              vErrors = [err17];
             } else {
-              vErrors.push(err15);
+              vErrors.push(err17);
             }
             errors++;
           }
         }
-        if (data6.rules !== undefined) {
-          let data12 = data6.rules;
-          if (Array.isArray(data12)) {
-            const len2 = data12.length;
+        if (data7.rules !== undefined) {
+          let data13 = data7.rules;
+          if (Array.isArray(data13)) {
+            const len2 = data13.length;
             for (let i4 = 0; i4 < len2; i4++) {
-              let data13 = data12[i4];
-              if (typeof data13 === "string") {
-                if (func2(data13) < 1) {
-                  const err16 = {
+              let data14 = data13[i4];
+              if (typeof data14 === "string") {
+                if (func2(data14) < 1) {
+                  const err18 = {
                     instancePath: instancePath + "/fail_on/rules/" + i4,
                     schemaPath:
                       "#/properties/fail_on/properties/rules/items/minLength",
@@ -99051,14 +99092,14 @@ function validate43(
                     message: "must NOT have fewer than 1 characters",
                   };
                   if (vErrors === null) {
-                    vErrors = [err16];
+                    vErrors = [err18];
                   } else {
-                    vErrors.push(err16);
+                    vErrors.push(err18);
                   }
                   errors++;
                 }
               } else {
-                const err17 = {
+                const err19 = {
                   instancePath: instancePath + "/fail_on/rules/" + i4,
                   schemaPath:
                     "#/properties/fail_on/properties/rules/items/type",
@@ -99067,15 +99108,15 @@ function validate43(
                   message: "must be string",
                 };
                 if (vErrors === null) {
-                  vErrors = [err17];
+                  vErrors = [err19];
                 } else {
-                  vErrors.push(err17);
+                  vErrors.push(err19);
                 }
                 errors++;
               }
             }
           } else {
-            const err18 = {
+            const err20 = {
               instancePath: instancePath + "/fail_on/rules",
               schemaPath: "#/properties/fail_on/properties/rules/type",
               keyword: "type",
@@ -99083,16 +99124,16 @@ function validate43(
               message: "must be array",
             };
             if (vErrors === null) {
-              vErrors = [err18];
+              vErrors = [err20];
             } else {
-              vErrors.push(err18);
+              vErrors.push(err20);
             }
             errors++;
           }
         }
-        if (data6.incomplete !== undefined) {
-          if (typeof data6.incomplete !== "boolean") {
-            const err19 = {
+        if (data7.incomplete !== undefined) {
+          if (typeof data7.incomplete !== "boolean") {
+            const err21 = {
               instancePath: instancePath + "/fail_on/incomplete",
               schemaPath: "#/properties/fail_on/properties/incomplete/type",
               keyword: "type",
@@ -99100,27 +99141,27 @@ function validate43(
               message: "must be boolean",
             };
             if (vErrors === null) {
-              vErrors = [err19];
+              vErrors = [err21];
             } else {
-              vErrors.push(err19);
+              vErrors.push(err21);
             }
             errors++;
           }
         }
-        if (data6.required_checks !== undefined) {
-          let data15 = data6.required_checks;
-          if (Array.isArray(data15)) {
-            const len3 = data15.length;
+        if (data7.required_checks !== undefined) {
+          let data16 = data7.required_checks;
+          if (Array.isArray(data16)) {
+            const len3 = data16.length;
             for (let i5 = 0; i5 < len3; i5++) {
-              let data16 = data15[i5];
+              let data17 = data16[i5];
               if (!(
-                data16 === "typecheck" ||
-                data16 === "lint" ||
-                data16 === "secrets" ||
-                data16 === "coverage" ||
-                data16 === "dependencies"
+                data17 === "typecheck" ||
+                data17 === "lint" ||
+                data17 === "secrets" ||
+                data17 === "coverage" ||
+                data17 === "dependencies"
               )) {
-                const err20 = {
+                const err22 = {
                   instancePath: instancePath + "/fail_on/required_checks/" + i5,
                   schemaPath:
                     "#/properties/fail_on/properties/required_checks/items/enum",
@@ -99133,20 +99174,20 @@ function validate43(
                   message: "must be equal to one of the allowed values",
                 };
                 if (vErrors === null) {
-                  vErrors = [err20];
+                  vErrors = [err22];
                 } else {
-                  vErrors.push(err20);
+                  vErrors.push(err22);
                 }
                 errors++;
               }
             }
-            let i6 = data15.length;
+            let i6 = data16.length;
             let j2;
             if (i6 > 1) {
               outer2: for (; i6--;) {
                 for (j2 = i6; j2--;) {
-                  if (func0(data15[i6], data15[j2])) {
-                    const err21 = {
+                  if (func0(data16[i6], data16[j2])) {
+                    const err23 = {
                       instancePath: instancePath + "/fail_on/required_checks",
                       schemaPath:
                         "#/properties/fail_on/properties/required_checks/uniqueItems",
@@ -99160,9 +99201,9 @@ function validate43(
                         " are identical)",
                     };
                     if (vErrors === null) {
-                      vErrors = [err21];
+                      vErrors = [err23];
                     } else {
-                      vErrors.push(err21);
+                      vErrors.push(err23);
                     }
                     errors++;
                     break outer2;
@@ -99171,7 +99212,7 @@ function validate43(
               }
             }
           } else {
-            const err22 = {
+            const err24 = {
               instancePath: instancePath + "/fail_on/required_checks",
               schemaPath:
                 "#/properties/fail_on/properties/required_checks/type",
@@ -99180,15 +99221,15 @@ function validate43(
               message: "must be array",
             };
             if (vErrors === null) {
-              vErrors = [err22];
+              vErrors = [err24];
             } else {
-              vErrors.push(err22);
+              vErrors.push(err24);
             }
             errors++;
           }
         }
       } else {
-        const err23 = {
+        const err25 = {
           instancePath: instancePath + "/fail_on",
           schemaPath: "#/properties/fail_on/type",
           keyword: "type",
@@ -99196,15 +99237,15 @@ function validate43(
           message: "must be object",
         };
         if (vErrors === null) {
-          vErrors = [err23];
+          vErrors = [err25];
         } else {
-          vErrors.push(err23);
+          vErrors.push(err25);
         }
         errors++;
       }
     }
   } else {
-    const err24 = {
+    const err26 = {
       instancePath,
       schemaPath: "#/type",
       keyword: "type",
@@ -99212,9 +99253,9 @@ function validate43(
       message: "must be object",
     };
     if (vErrors === null) {
-      vErrors = [err24];
+      vErrors = [err26];
     } else {
-      vErrors.push(err24);
+      vErrors.push(err26);
     }
     errors++;
   }
