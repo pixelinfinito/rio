@@ -60,6 +60,18 @@ Replace the example URL and model with your actual service:
 
 AI Gateway unified `compat/…` routes and configured `dynamic/ROUTE` routes are also supported. Custom-provider metadata, optional model prices, and dynamic routes live under `[deployment]` in user `config.toml`, while API keys stay in secret storage. See the [Cloudflare gateway examples](../../cloudflare.md#custom-endpoints-through-ai-gateway) for protocol-specific fields.
 
+### Fallback models
+
+When a model call fails (a 4xx route or account error, a long rate limit, a 5xx or a timeout), an agent or verifier can switch to a fallback model once instead of losing its work:
+
+| Role | Profile setting (alias from `models`) | Deployment-wide Worker variable |
+| --- | --- | --- |
+| Correctness and contracts agents | `with.fallback_model` on `rio/agents` | `AGENTS_FALLBACK_MODEL` |
+| Security agent | `with.fallback_model` on `rio/security` | `SECURITY_FALLBACK_MODEL` |
+| Verifier | `verify.fallback_model` | `VERIFIER_FALLBACK_MODEL` |
+
+The profile setting wins over the Worker variable, which may name an alias or a model route such as `compat/deepseek/deepseek-flash`. Each agent, and each part of a correctness review, starts again on the fallback model in a conversation of its own; an exhausted budget never switches. The report lists switches in `agent_audit.agent_fallbacks` and `agent_audit.security_fallback`, with a footer note. Pick a fallback on another provider or account than the primary: one that shares its rate limit fails with it. A fallback that is also the verifier's model makes the verifier check that model's own findings.
+
 ## Expected results
 
 - `rio profile show` displays the resolved model aliases and routes.

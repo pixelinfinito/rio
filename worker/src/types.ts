@@ -510,6 +510,9 @@ export interface Env {
   VERIFIER_FALLBACK_MODEL?: string;
   // Optional fallback security model alias/identifier when the primary security model fails.
   SECURITY_FALLBACK_MODEL?: string;
+  // Optional fallback model alias/identifier for the agents of rio/agents
+  // (correctness, contracts) when their primary model fails.
+  AGENTS_FALLBACK_MODEL?: string;
 }
 export interface JobMessage {
   type?: "job";

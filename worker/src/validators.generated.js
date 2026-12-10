@@ -95933,6 +95933,12 @@ const schema58 = {
       description:
         "Review a change longer than one prompt holds in up to this many parts, one correctness conversation per part at the same time; each part has an agent's share of the tokens and its result is not cached",
     },
+    fallback_model: {
+      type: "string",
+      minLength: 1,
+      description:
+        "Fallback model alias from models used if an agent's primary model is unavailable, rate-limited, or fails; each agent and part switches to it once",
+    },
   },
 };
 function validate36(
@@ -95956,7 +95962,11 @@ function validate36(
   }
   if (data && typeof data == "object" && !Array.isArray(data)) {
     for (const key0 in data) {
-      if (!(key0 === "cache" || key0 === "parts")) {
+      if (!(
+        key0 === "cache" ||
+        key0 === "parts" ||
+        key0 === "fallback_model"
+      )) {
         const err0 = {
           instancePath,
           schemaPath: "#/additionalProperties",
@@ -96039,8 +96049,42 @@ function validate36(
         }
       }
     }
+    if (data.fallback_model !== undefined) {
+      let data2 = data.fallback_model;
+      if (typeof data2 === "string") {
+        if (func2(data2) < 1) {
+          const err5 = {
+            instancePath: instancePath + "/fallback_model",
+            schemaPath: "#/properties/fallback_model/minLength",
+            keyword: "minLength",
+            params: { limit: 1 },
+            message: "must NOT have fewer than 1 characters",
+          };
+          if (vErrors === null) {
+            vErrors = [err5];
+          } else {
+            vErrors.push(err5);
+          }
+          errors++;
+        }
+      } else {
+        const err6 = {
+          instancePath: instancePath + "/fallback_model",
+          schemaPath: "#/properties/fallback_model/type",
+          keyword: "type",
+          params: { type: "string" },
+          message: "must be string",
+        };
+        if (vErrors === null) {
+          vErrors = [err6];
+        } else {
+          vErrors.push(err6);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err5 = {
+    const err7 = {
       instancePath,
       schemaPath: "#/type",
       keyword: "type",
@@ -96048,9 +96092,9 @@ function validate36(
       message: "must be object",
     };
     if (vErrors === null) {
-      vErrors = [err5];
+      vErrors = [err7];
     } else {
-      vErrors.push(err5);
+      vErrors.push(err7);
     }
     errors++;
   }

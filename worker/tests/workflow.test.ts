@@ -2418,3 +2418,155 @@ it("fails over rio/security to fallback_model on provider cyber_policy refusal",
     transport.mockRestore();
   }
 });
+
+// rio/agents had no fallback: a correctness agent whose model failed lost its
+// findings and the review ended partial. Each agent (and part) now switches to
+// the step's `fallback_model` once.
+const agentsFallbackRun = async (
+  models: Record<string, string>,
+  failing: Record<string, number>,
+  agentsWith: Record<string, unknown>,
+) => {
+  const seenModels: string[] = [];
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (_, init) => {
+      const body = JSON.parse(init!.body as string);
+      seenModels.push(body.model);
+      if (failing[body.model])
+        return Response.json(
+          { error: { message: "provider unavailable" } },
+          { status: failing[body.model] },
+        );
+      const answer = { result: [] };
+      return Response.json({
+        content: [{ type: "text", text: JSON.stringify(answer) }],
+        choices: [{ message: { content: JSON.stringify(answer) } }],
+        usage: {
+          input_tokens: 80,
+          output_tokens: 40,
+          prompt_tokens: 80,
+          completion_tokens: 40,
+        },
+      });
+    });
+  try {
+    const store = new Store(runtime),
+      id = crypto.randomUUID(),
+      s = submission();
+    s.profile.models = models;
+    s.profile.steps = [
+      { id: "triage", uses: "rio/triage@0.1.0", needs: [], with: {} },
+      {
+        id: "agents",
+        uses: "rio/agents@0.1.0",
+        needs: ["triage"],
+        with: agentsWith,
+      },
+      { id: "verify", uses: "rio/verify@0.1.0", needs: ["agents"], with: {} },
+    ];
+    const stored = await storeSnapshot(runtime, snapshot),
+      key = await store.put(`reviews/${id}/submission.json`, {
+        ...s,
+        snapshot_id: stored.id,
+      });
+    await runtime.DB.prepare(
+      "INSERT INTO reviews(id,tenant,submission_key,status,created_at,token_limit,deadline) VALUES(?,?,?,'queued',?,?,?)",
+    )
+      .bind(id, "owner", key, Date.now(), 200000, Date.now() + 240000)
+      .run();
+    await using instance = await introspectWorkflowInstance(
+      runtime.REVIEWS,
+      id,
+    );
+    await runtime.REVIEWS.create({
+      id,
+      params: { review_id: id, snapshot_key: stored.key },
+    });
+    await instance.waitForStatus("complete");
+    const row = await runtime.DB.prepare(
+      "SELECT report_key FROM reviews WHERE id=?",
+    )
+      .bind(id)
+      .first<any>();
+    return { report: await store.get<any>(row.report_key), seenModels };
+  } finally {
+    transport.mockRestore();
+  }
+};
+
+it("fails over a rio/agents agent to fallback_model when its model fails", async () => {
+  const { report, seenModels } = await agentsFallbackRun(
+    {
+      default: "openai/agents-primary-503",
+      verifier: "anthropic/agents-verifier-ok",
+      backup: "openai/agents-backup-ok",
+    },
+    { "agents-primary-503": 503 },
+    { fallback_model: "backup" },
+  );
+  expect(seenModels).toContain("agents-primary-503");
+  expect(seenModels).toContain("agents-backup-ok");
+  expect(report.status, JSON.stringify(report.footer.notes)).toBe("complete");
+  expect(report.agent_audit.agent_fallbacks).toEqual([
+    {
+      actor: "agents-correctness",
+      from: "openai/agents-primary-503",
+      to: "openai/agents-backup-ok",
+      reason: expect.stringContaining("503"),
+    },
+  ]);
+  expect(report.agent_audit.security_fallback).toBeUndefined();
+  expect(
+    report.footer.notes.some((n: string) =>
+      n.includes(
+        "correctness agent switched to fallback model openai/agents-backup-ok",
+      ),
+    ),
+  ).toBe(true);
+}, 60000);
+
+it("leaves a rio/agents review partial when the agent's fallback fails too", async () => {
+  const { report, seenModels } = await agentsFallbackRun(
+    {
+      default: "openai/agents-primary-402",
+      verifier: "anthropic/agents-verifier-ok",
+      backup: "openai/agents-backup-402",
+    },
+    { "agents-primary-402": 402, "agents-backup-402": 402 },
+    { fallback_model: "backup" },
+  );
+  expect(seenModels).toContain("agents-backup-402");
+  expect(report.status).toBe("partial");
+  expect(report.agent_audit.agent_fallbacks).toBeUndefined();
+  expect(
+    report.footer.notes.some(
+      (n: string) =>
+        n.includes("correctness agent failed (") &&
+        n.includes("and fallback openai/agents-backup-402 failed (") &&
+        n.includes("its findings are missing from this review"),
+    ),
+  ).toBe(true);
+}, 60000);
+
+it("does not fail over a rio/agents agent without a fallback model", async () => {
+  const { report, seenModels } = await agentsFallbackRun(
+    {
+      default: "openai/agents-alone-402",
+      verifier: "anthropic/agents-verifier-ok",
+    },
+    { "agents-alone-402": 402 },
+    {},
+  );
+  expect(
+    seenModels.filter(
+      (m) => m !== "agents-alone-402" && m !== "agents-verifier-ok",
+    ),
+  ).toEqual([]);
+  expect(report.status).toBe("partial");
+  expect(
+    report.footer.notes.some((n: string) =>
+      n.startsWith("correctness agent failed: provider failed (402)"),
+    ),
+  ).toBe(true);
+}, 60000);

@@ -60,6 +60,18 @@ Substitua a URL e o modelo de exemplo pelo seu serviço real:
 
 Rotas unificadas `compat/…` do AI Gateway e rotas `dynamic/ROUTE` configuradas também são suportadas. Metadados de provedores personalizados, preços opcionais e rotas dinâmicas ficam em `[deployment]` no `config.toml` do usuário, enquanto chaves permanecem no armazenamento de segredos. Veja os [exemplos de gateway na Cloudflare](../../cloudflare.md#custom-endpoints-through-ai-gateway) para campos específicos de protocolo.
 
+### Modelos de fallback
+
+Quando uma chamada de modelo falha (um erro 4xx de rota ou de conta, um limite de taxa longo, um 5xx ou um timeout), um agente ou o verificador pode mudar uma vez para um modelo de fallback em vez de perder o trabalho:
+
+| Papel | Configuração no perfil (alias de `models`) | Variável do Worker para toda a implantação |
+| --- | --- | --- |
+| Agentes de correção e de contratos | `with.fallback_model` em `rio/agents` | `AGENTS_FALLBACK_MODEL` |
+| Agente de segurança | `with.fallback_model` em `rio/security` | `SECURITY_FALLBACK_MODEL` |
+| Verificador | `verify.fallback_model` | `VERIFIER_FALLBACK_MODEL` |
+
+A configuração do perfil prevalece sobre a variável do Worker, que pode indicar um alias ou uma rota de modelo como `compat/deepseek/deepseek-flash`. Cada agente, e cada parte de uma revisão de correção, recomeça no modelo de fallback numa conversa própria; um orçamento esgotado nunca muda de modelo. O relatório lista as mudanças em `agent_audit.agent_fallbacks` e `agent_audit.security_fallback`, com uma nota no rodapé. Escolha um fallback de outro provedor ou conta que o principal: um que partilhe o limite de taxa falha com ele. Um fallback que também é o modelo do verificador faz o verificador avaliar as conclusões desse mesmo modelo.
+
 ## Resultados esperados
 
 - `rio profile show` exibe os aliases e rotas de modelos resolvidos.

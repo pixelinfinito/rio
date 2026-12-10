@@ -441,10 +441,7 @@ export function reachableAliases(profile: Profile): Set<string> {
         aliases.add(profile.verify.fallback_model);
     }
     if (module !== "rio/agents" && module !== "rio/security") continue;
-    if (
-      module === "rio/security" &&
-      typeof step.with?.fallback_model === "string"
-    )
+    if (typeof step.with?.fallback_model === "string")
       aliases.add(step.with.fallback_model);
     // The security step runs only the security agent; the agents step any
     // agent triage selects.

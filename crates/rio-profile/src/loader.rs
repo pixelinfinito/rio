@@ -875,7 +875,7 @@ impl ProfileLoader {
                     }
                 }
             }
-            if step.uses.starts_with("rio/security@")
+            if (step.uses.starts_with("rio/security@") || step.uses.starts_with("rio/agents@"))
                 && let Some(fallback) = step.options.get("fallback_model").and_then(Value::as_str)
                 && !profile.models.contains_key(fallback)
             {

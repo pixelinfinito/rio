@@ -296,13 +296,18 @@ export function validateSubmission(value: any): asserts value is Submission {
     "unknown verifier fallback alias",
   );
   for (const step of value.profile.steps)
-    if (step.uses.startsWith("rio/security@")) {
-      const secFallback = step.with?.fallback_model;
+    if (
+      step.uses.startsWith("rio/security@") ||
+      step.uses.startsWith("rio/agents@")
+    ) {
+      const stepFallback = step.with?.fallback_model;
       invariant(
-        secFallback === undefined ||
-          (typeof secFallback === "string" &&
-            value.profile.models[secFallback]),
-        "unknown security fallback alias",
+        stepFallback === undefined ||
+          (typeof stepFallback === "string" &&
+            value.profile.models[stepFallback]),
+        step.uses.startsWith("rio/security@")
+          ? "unknown security fallback alias"
+          : "unknown agents fallback alias",
       );
     }
   invariant(
