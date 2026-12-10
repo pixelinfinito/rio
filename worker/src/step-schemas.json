@@ -239,6 +239,11 @@
         "enum": ["owasp-top10-2025", "asvs-5.0"],
         "default": "owasp-top10-2025"
       },
+      "fallback_model": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Fallback model alias from models used if the primary security model is unavailable, rate-limited, or refused under cyber_policy"
+      },
       "fail_on": {
         "type": "object",
         "properties": {

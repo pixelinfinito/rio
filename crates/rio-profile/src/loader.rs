@@ -875,6 +875,15 @@ impl ProfileLoader {
                     }
                 }
             }
+            if step.uses.starts_with("rio/security@")
+                && let Some(fallback) = step.options.get("fallback_model").and_then(Value::as_str)
+                && !profile.models.contains_key(fallback)
+            {
+                add(
+                    &format!("/steps/{index}/with/fallback_model"),
+                    "unknown model alias".into(),
+                );
+            }
             if step.uses.starts_with("rio/security@") || step.uses.starts_with("rio/qa@") {
                 let policy: FailOn =
                     serde_json::from_value(step.options["fail_on"].clone()).unwrap_or_default();

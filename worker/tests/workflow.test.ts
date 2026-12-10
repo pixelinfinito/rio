@@ -2303,3 +2303,118 @@ it("verifies stored QA browser artifacts and publishes only a separate supported
     transport.mockRestore();
   }
 }, 60000);
+
+it("fails over rio/security to fallback_model on provider cyber_policy refusal", async () => {
+  const seenModels: string[] = [];
+  const transport = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (_, init) => {
+      const body = JSON.parse(init!.body as string);
+      seenModels.push(body.model);
+      if (body.model === "sec-primary") {
+        return Response.json(
+          {
+            error: {
+              message: "Blocked by cyber_policy",
+              type: "invalid_request_error",
+            },
+          },
+          { status: 400 },
+        );
+      }
+      const isSecurity = JSON.stringify(body.messages ?? []).includes(
+        "owasp-top10-2025",
+      );
+      const answer = isSecurity
+        ? {
+            result: {
+              hypotheses: [],
+              assessed: [
+                {
+                  item: "A01:2025",
+                  rationale: "No access-control regression in change.",
+                },
+              ],
+              unassessed: [],
+            },
+          }
+        : { result: [] };
+      return Response.json({
+        content: [{ type: "text", text: JSON.stringify(answer) }],
+        choices: [{ message: { content: JSON.stringify(answer) } }],
+        usage: {
+          input_tokens: 80,
+          output_tokens: 40,
+          prompt_tokens: 80,
+          completion_tokens: 40,
+        },
+      });
+    });
+  try {
+    const store = new Store(runtime),
+      id = crypto.randomUUID(),
+      s = submission();
+    s.profile.models = {
+      default: "openai/gpt-4.1-mini",
+      security: "openai/sec-primary",
+      backup: "openai/gpt-6.2-sol",
+    };
+    s.profile.steps = [
+      { id: "triage", uses: "rio/triage@0.1.0", needs: [], with: {} },
+      {
+        id: "security",
+        uses: "rio/security@0.2.0",
+        needs: ["triage"],
+        with: {
+          enabled: true,
+          follow_up: false,
+          challenge: "never",
+          catalog: "owasp-top10-2025",
+          fallback_model: "backup",
+        },
+      },
+      { id: "verify", uses: "rio/verify@0.1.0", needs: ["security"], with: {} },
+    ];
+    const stored = await storeSnapshot(runtime, snapshot),
+      snapshotKey = stored.key,
+      key = await store.put(`reviews/${id}/submission.json`, {
+        ...s,
+        snapshot_id: stored.id,
+      });
+    await runtime.DB.prepare(
+      "INSERT INTO reviews(id,tenant,submission_key,status,created_at,token_limit,deadline) VALUES(?,?,?,'queued',?,?,?)",
+    )
+      .bind(id, "owner", key, Date.now(), 200000, Date.now() + 240000)
+      .run();
+    await using instance = await introspectWorkflowInstance(
+      runtime.REVIEWS,
+      id,
+    );
+    await runtime.REVIEWS.create({
+      id,
+      params: { review_id: id, snapshot_key: snapshotKey },
+    });
+    await instance.waitForStatus("complete");
+    const row = await runtime.DB.prepare(
+      "SELECT report_key FROM reviews WHERE id=?",
+    )
+      .bind(id)
+      .first<any>();
+    const report = await store.get<any>(row.report_key);
+    expect(seenModels).toContain("sec-primary");
+    expect(seenModels).toContain("gpt-6.2-sol");
+    expect(report.status, JSON.stringify(report.footer.notes)).toBe("complete");
+    expect(report.agent_audit.security_fallback).toMatchObject({
+      from: "openai/sec-primary",
+      to: "openai/gpt-6.2-sol",
+      reason: expect.stringContaining("cyber_policy"),
+    });
+    expect(
+      report.footer.notes.some((n: string) =>
+        n.includes("switched to fallback model openai/gpt-6.2-sol"),
+      ),
+    ).toBe(true);
+  } finally {
+    transport.mockRestore();
+  }
+});

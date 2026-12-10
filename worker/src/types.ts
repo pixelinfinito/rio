@@ -508,6 +508,8 @@ export interface Env {
   PR_PUSH_DEBOUNCE_SECONDS?: string;
   // Optional fallback verifier model alias/identifier when the primary verifier trips.
   VERIFIER_FALLBACK_MODEL?: string;
+  // Optional fallback security model alias/identifier when the primary security model fails.
+  SECURITY_FALLBACK_MODEL?: string;
 }
 export interface JobMessage {
   type?: "job";
