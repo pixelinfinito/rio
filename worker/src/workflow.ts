@@ -814,6 +814,13 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
     let cyberPolicyRefusal = false;
     let securityFallback:
       { from: string; to: string; reason: string } | undefined;
+    // Review agents (`rio/agents`) that switched to their fallback model.
+    const agentFallbacks: {
+      actor: string;
+      from: string;
+      to: string;
+      reason: string;
+    }[] = [];
     // Per-review verifier circuit breaker shared across verify batches.
     const primaryVerifierAlias =
       submission.profile.verify.model ??
@@ -2085,6 +2092,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             }`;
             const review = {
               alias,
+              actor: `${s.id}-${label}`,
               hypotheses: [] as Hypothesis[],
               rejected: [] as Rejection[],
               notes: [] as string[],
@@ -2346,19 +2354,26 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                   .accepted,
                 { catalogItems: new Set(applicable.map((i) => i.id)) },
               );
-            const envSecurityFallback =
-              this.env.SECURITY_FALLBACK_MODEL?.trim();
-            const profileSecurityFallbackAlias =
+            // The model an agent is reviewed under again when its own model
+            // fails: the step's `fallback_model` alias, else the deployment's
+            // SECURITY_FALLBACK_MODEL (security agent) or AGENTS_FALLBACK_MODEL
+            // (the agents of `rio/agents`), as an alias or a model identifier.
+            const envFallback =
+              agent === "security"
+                ? this.env.SECURITY_FALLBACK_MODEL?.trim()
+                : module === "rio/agents"
+                  ? this.env.AGENTS_FALLBACK_MODEL?.trim()
+                  : undefined;
+            const profileFallbackAlias =
               typeof s.with.fallback_model === "string"
                 ? s.with.fallback_model.trim()
                 : undefined;
-            const securityFallbackModel =
-              agent === "security"
-                ? profileSecurityFallbackAlias
-                  ? submission.profile.models[profileSecurityFallbackAlias]
-                  : envSecurityFallback
-                    ? (submission.profile.models[envSecurityFallback] ??
-                      envSecurityFallback)
+            const fallbackModel =
+              agent === "security" || module === "rio/agents"
+                ? profileFallbackAlias
+                  ? submission.profile.models[profileFallbackAlias]
+                  : envFallback
+                    ? (submission.profile.models[envFallback] ?? envFallback)
                     : undefined
                 : undefined;
             const runGeneration = (
@@ -2454,19 +2469,18 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                     {
                       turnNotice: true,
                       history: AGENT_HISTORY,
-                      retryCall: true,
+                      retryCall: runRetryCall,
                     }),
               });
             };
-            const hasSecurityFallback =
-              agent === "security" &&
-              !!securityFallbackModel &&
-              securityFallbackModel !== model;
+            const hasFallback = !!fallbackModel && fallbackModel !== model;
             try {
+              // With a fallback to turn to, a failed call is retried once
+              // rather than through the outage pauses.
               output = await runGeneration(
                 "",
                 model,
-                hasSecurityFallback ? "once" : true,
+                hasFallback ? "once" : true,
               );
             } catch (error) {
               const message = error instanceof Error ? error.message : "";
@@ -2475,30 +2489,28 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                 message,
               );
               const cyberPolicy = /cyber_policy/i.test(message);
-              const canFallbackSecurity =
-                hasSecurityFallback &&
+              // A provider failure, not an exhausted budget, sends the agent to
+              // its fallback model: once, in a conversation of its own.
+              const canFallback =
+                hasFallback &&
                 !firstResult &&
                 !budget &&
                 !message.includes(REQUESTS_EXHAUSTED) &&
                 (cyberPolicy || classifyVerifierFailure(message) !== null);
-              if (canFallbackSecurity) {
+              if (canFallback) {
                 const cleanReason = redact(message)
                   .replace(/\s+/g, " ")
                   .trim()
                   .slice(0, 120);
                 try {
-                  output = await runGeneration(
-                    "-fb",
-                    securityFallbackModel!,
-                    true,
-                  );
+                  output = await runGeneration("-fb", fallbackModel!, true);
                   review.fallback = {
                     from: model,
-                    to: securityFallbackModel!,
+                    to: fallbackModel!,
                     reason: cleanReason || "provider failed",
                   };
                   review.notes.push(
-                    `${who} switched to fallback model ${securityFallbackModel} after ${review.fallback.reason}.`,
+                    `${who} switched to fallback model ${fallbackModel} after ${review.fallback.reason}.`,
                   );
                 } catch (fbError) {
                   const fbMsg = fbError instanceof Error ? fbError.message : "";
@@ -2511,12 +2523,21 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                     output = firstResult;
                     review.fallback = {
                       from: model,
-                      to: securityFallbackModel!,
+                      to: fallbackModel!,
                       reason: cleanReason || "provider failed",
                     };
                     review.notes.push(
-                      `${who} switched to fallback model ${securityFallbackModel} after ${review.fallback.reason}.`,
+                      `${who} switched to fallback model ${fallbackModel} after ${review.fallback.reason}.`,
                     );
+                  } else if (agent !== "security") {
+                    // A review agent whose fallback failed too ends like one
+                    // without a fallback: its findings are missing.
+                    review.partial = true;
+                    review.notes.push(
+                      `${who} failed (${cleanReason || "provider failed"}) and fallback ${fallbackModel} failed (${redact(fbMsg).slice(0, 120)}); its findings are missing from this review.`,
+                    );
+                    await finished(0);
+                    return review;
                   } else {
                     if (cyberPolicy || fbCyberPolicy)
                       review.cyber_policy_refusal = true;
@@ -2531,7 +2552,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                     if (!fbBudget || fbMsg.includes(REQUESTS_EXHAUSTED)) {
                       review.partial = true;
                       review.notes.push(
-                        `${who} failed (${cleanReason || "provider failed"}) and fallback ${securityFallbackModel} failed (${redact(fbMsg).slice(0, 120)}); its unassessed items are recorded.`,
+                        `${who} failed (${cleanReason || "provider failed"}) and fallback ${fallbackModel} failed (${redact(fbMsg).slice(0, 120)}); its unassessed items are recorded.`,
                       );
                     }
                   }
@@ -2705,7 +2726,13 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           for (const review of reviews) {
             if (review.partial) report.status = "partial";
             if (review.cyber_policy_refusal) cyberPolicyRefusal = true;
-            if (review.fallback) securityFallback = review.fallback;
+            if (review.fallback)
+              if (agent === "security") securityFallback = review.fallback;
+              else
+                agentFallbacks.push({
+                  actor: review.actor,
+                  ...review.fallback,
+                });
             report.footer.notes.push(...review.notes);
             rejected.push(...review.rejected);
           }
@@ -3163,6 +3190,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
         ...(rejected.length ? { rejected } : {}),
         ...(cyberPolicyRefusal ? { cyber_policy_refusal: true } : {}),
         ...(securityFallback ? { security_fallback: securityFallback } : {}),
+        ...(agentFallbacks.length ? { agent_fallbacks: agentFallbacks } : {}),
         ...(raisedUnder.size
           ? { raised_under: Object.fromEntries(raisedUnder) }
           : {}),

@@ -378,6 +378,7 @@ Fonte: `modules/steps/agents/module.yaml`
 ```text
 cache: boolean; default=true
 parts: integer; default=1; minimum=1; maximum=8
+fallback_model: string; minLength=1
 ```
 
 ### `rio/checks@0.1.0` (step)
@@ -487,6 +488,7 @@ follow_up: boolean; default=true
 challenge: enum; enum=["auto","always","never"]; default="auto"
 max_defects: integer; minimum=1
 catalog: enum; enum=["owasp-top10-2025","asvs-5.0"]; default="owasp-top10-2025"
+fallback_model: string; minLength=1
 fail_on: object; default={"evidence":"plausible","categories":["security"],"states":["new","worsened"],"rules":[],"incomplete":true,"required_checks":[]}; extra=false
 fail_on.evidence: enum; enum=["reproduced","static_proven","plausible","refuted"]
 fail_on.categories: array; uniqueItems=true

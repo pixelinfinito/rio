@@ -17,6 +17,7 @@ Rules and module manifests constrain allowed predicates, effects and options. Us
 rio/agents@0.1.0:
 cache: boolean; default=true
 parts: integer; default=1; minimum=1; maximum=8
+fallback_model: string; minLength=1
 
 rio/checks@0.1.0:
 typecheck: boolean; default=true

@@ -14,6 +14,11 @@
         "maximum": 8,
         "default": 1,
         "description": "Review a change longer than one prompt holds in up to this many parts, one correctness conversation per part at the same time; each part has an agent's share of the tokens and its result is not cached"
+      },
+      "fallback_model": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Fallback model alias from models used if an agent's primary model is unavailable, rate-limited, or fails; each agent and part switches to it once"
       }
     }
   },
