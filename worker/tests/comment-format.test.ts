@@ -601,7 +601,7 @@ describe("summary", () => {
     expect(body).toContain("| **0** | **1** |");
     expect(body).toContain("> [!NOTE]");
   });
-  it("names votes retried alone on the fallback, before any verifier switch", () => {
+  it("names votes retried alone on the fallback, with or without a verifier switch", () => {
     const r = report([four[3]]);
     r.status = "incomplete";
     r.agent_audit = {
@@ -623,7 +623,7 @@ describe("summary", () => {
       },
     };
     expect(summaryBody(input(r))).toContain(
-      "> The review is **incomplete**: verification failed (2 verifier votes failed; 0 hypotheses left unverified). 3 votes retried alone on fallback model `compat/backup` (1 completed, 2 failed) before the verifier switched to it after `provider failed (429) retry after 600 s`.\n",
+      "> The review is **incomplete**: verification failed (2 verifier votes failed; 0 hypotheses left unverified). 3 votes retried alone on fallback model `compat/backup` (1 completed, 2 failed), and the verifier also switched to it after `provider failed (429) retry after 600 s`.\n",
     );
     delete r.agent_audit.verifier_fallback;
     expect(summaryBody(input(r))).toContain(
