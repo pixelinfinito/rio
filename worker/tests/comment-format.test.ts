@@ -601,6 +601,32 @@ describe("summary", () => {
     expect(body).toContain("| **0** | **1** |");
     expect(body).toContain("> [!NOTE]");
   });
+  it("names both a verifier switch and votes retried alone on the fallback", () => {
+    const r = report([four[3]]);
+    r.status = "incomplete";
+    r.agent_audit = {
+      ...r.agent_audit,
+      incomplete_votes: 2,
+      verifier_fallback: {
+        from: "openai/primary",
+        to: "compat/backup",
+        reason: "provider failed (429) retry after 600 s",
+      },
+      verifier_vote_fallbacks: {
+        from: "openai/primary",
+        to: "compat/backup",
+        attempted: 3,
+        completed: 1,
+        failed: 2,
+        reasons: ["The operation was aborted due to timeout"],
+        errors: ["Execution timed out after 300000ms"],
+      },
+    };
+    const body = summaryBody(input(r));
+    expect(body).toContain(
+      "Fallback model `compat/backup` was used after `provider failed (429) retry after 600 s`. 3 votes retried alone on fallback model `compat/backup`: 1 completed, 2 failed.",
+    );
+  });
   it("lists an unanchored finding with its location and no thread link", () => {
     const body = summaryBody({
       ...input(report([four[3]])),

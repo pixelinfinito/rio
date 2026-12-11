@@ -79,11 +79,16 @@ export function alert(report: any, failOn: any): string[] {
   if (report.status !== "complete") {
     const failedVotes = report.agent_audit?.incomplete_votes ?? 0;
     const unverifiedHyps = report.agent_audit?.unverified_hypotheses ?? 0;
-    const fallback = report.agent_audit?.verifier_fallback
-      ? ` Fallback model \`${plain(String(report.agent_audit.verifier_fallback.to), 80)}\` was used after \`${plain(String(report.agent_audit.verifier_fallback.reason), 120)}\`.`
-      : report.agent_audit?.verifier_vote_fallbacks?.attempted
-        ? ` ${Number(report.agent_audit.verifier_vote_fallbacks.attempted)} vote${report.agent_audit.verifier_vote_fallbacks.attempted === 1 ? "" : "s"} retried on fallback model \`${plain(String(report.agent_audit.verifier_vote_fallbacks.to), 80)}\` (${Number(report.agent_audit.verifier_vote_fallbacks.completed)} completed).`
-        : "";
+    const switched = report.agent_audit?.verifier_fallback;
+    const retried = report.agent_audit?.verifier_vote_fallbacks;
+    const attempted = Number(retried?.attempted) || 0;
+    const fallback =
+      (switched
+        ? ` Fallback model \`${plain(String(switched.to), 80)}\` was used after \`${plain(String(switched.reason), 120)}\`.`
+        : "") +
+      (attempted
+        ? ` ${attempted} vote${attempted === 1 ? "" : "s"} retried alone on fallback model \`${plain(String(retried.to), 80)}\`: ${Number(retried.completed) || 0} completed, ${Number(retried.failed) || 0} failed.`
+        : "");
     const detail =
       failedVotes || unverifiedHyps
         ? `verification failed (${failedVotes} verifier vote${failedVotes === 1 ? "" : "s"} failed; ${unverifiedHyps} hypothes${unverifiedHyps === 1 ? "is" : "es"} left unverified).${fallback}`

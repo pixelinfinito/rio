@@ -64,6 +64,10 @@ export function classifyVerifierFailure(
   return null;
 }
 
+/** A failure message as reports quote it: one line, at most 120 characters. */
+const cleanReason = (message: string) =>
+  message.replace(/\s+/g, " ").trim().slice(0, 120);
+
 /**
  * Per-review verifier circuit breaker: trips immediately on permanent model
  * errors or >2m rate limits, or after 3 consecutive transient failures,
@@ -137,9 +141,8 @@ export class VerifierBreaker {
   /** Records the outcome of one vote retried alone on the fallback. */
   recordVoteRetry(reason: string, error?: string) {
     const r = this._voteRetries;
-    const clean = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
     const add = (list: string[], s: string) => {
-      const c = clean(s);
+      const c = cleanReason(s);
       if (c && !list.includes(c) && list.length < 3) list.push(c);
     };
     r.attempted++;
@@ -175,24 +178,24 @@ export class VerifierBreaker {
         : (this.consecutive.get(model) ?? 0) + 1;
     this.consecutive.set(model, count);
     if (count < 3) return false;
-    const cleanReason = error.replace(/\s+/g, " ").trim().slice(0, 120);
+    const reason = cleanReason(error);
     if (model === this.primary && !this.primaryTripped) {
       this.primaryTripped = true;
       if (this.canFallback()) {
         this._fallbackEvent = {
           from: this.primary,
           to: this.fallback!,
-          reason: cleanReason || kind,
+          reason: reason || kind,
         };
         return true;
       }
-      this._abortReason = `circuit_open: ${cleanReason || kind}`;
+      this._abortReason = `circuit_open: ${reason || kind}`;
       return false;
     }
     if (model === this.fallback && !this.fallbackTripped) {
       this.fallbackTripped = true;
       if (this.primaryTripped) {
-        this._abortReason = `circuit_open: fallback failed (${cleanReason || kind})`;
+        this._abortReason = `circuit_open: fallback failed (${reason || kind})`;
       }
     }
     return false;
