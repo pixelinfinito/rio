@@ -3464,6 +3464,14 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           `Verifier switched to fallback model ${verifierBreaker.fallbackUsed.to} after ${verifierBreaker.fallbackUsed.reason}.`,
         );
       }
+      const voteRetries = verifierBreaker.voteRetries;
+      if (voteRetries) {
+        report.agent_audit.verifier_vote_fallbacks = voteRetries;
+        const n = voteRetries.attempted;
+        report.footer.notes.push(
+          `${n} verifier vote${n === 1 ? "" : "s"} retried on fallback model ${voteRetries.to} after ${voteRetries.reasons.join("; ")}: ${voteRetries.completed} completed, ${voteRetries.failed} failed${voteRetries.errors.length ? ` (${voteRetries.errors.join("; ")})` : ""}.`,
+        );
+      }
       if (verifierBreaker.abortedReason)
         report.agent_audit.verifier_circuit = verifierBreaker.abortedReason;
       if (failed?.count || unverifiedHypotheses) {

@@ -1636,6 +1636,55 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
     }
   });
 
+  it("counts votes retried alone on the fallback, completed and failed", async () => {
+    const breaker = new VerifierBreaker(
+      profile.models.default,
+      "openrouter/backup",
+    );
+    expect(breaker.voteRetries).toBeUndefined();
+    const run = (fallbackError?: string) =>
+      verifyHypothesis({
+        profile: {
+          ...profile,
+          verify: { voters: 1, quorum: 1, blind_mode: "off" },
+        },
+        hypothesis,
+        intent: "",
+        guidance: [],
+        snapshot,
+        context: { snapshot, head: graphs.head, executions: {}, guidance: [] },
+        breaker,
+        gateway: {
+          async complete(req) {
+            if (req.model === profile.models.default)
+              throw new Error("The operation was aborted due to timeout");
+            if (fallbackError) throw new Error(fallbackError);
+            return voterResponse({ evidence_level: "plausible", evidence: [] });
+          },
+        },
+        ledger: new MemoryLedger(),
+        tools: () => new Tools(snapshot, graphs, undefined),
+        verifyTokens: 20000,
+        save: async () => {},
+      });
+    // A single timeout does not switch the review; the vote retries alone.
+    const ok = await run();
+    expect(ok.votes[0].status).toBe("completed");
+    expect(breaker.fallbackUsed).toBeUndefined();
+    const failed = await run("Execution timed out after 300000ms");
+    expect(failed.votes[0].status).toBe("failed");
+    expect(breaker.fallbackUsed).toBeUndefined();
+    expect(breaker.voteRetries).toEqual({
+      from: profile.models.default,
+      to: "openrouter/backup",
+      attempted: 2,
+      completed: 1,
+      failed: 1,
+      reasons: ["The operation was aborted due to timeout"],
+      errors: ["Execution timed out after 300000ms"],
+    });
+  });
+
   it("retries primary transient failures on fallback and short-circuits on fallback 402", async () => {
     // 1) Primary 503 fails over per-voter even before 3 failures, and for concurrent in-flight voters after trip.
     const breaker = new VerifierBreaker(

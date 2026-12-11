@@ -79,9 +79,19 @@ export function alert(report: any, failOn: any): string[] {
   if (report.status !== "complete") {
     const failedVotes = report.agent_audit?.incomplete_votes ?? 0;
     const unverifiedHyps = report.agent_audit?.unverified_hypotheses ?? 0;
-    const fallback = report.agent_audit?.verifier_fallback
-      ? ` Fallback model \`${plain(String(report.agent_audit.verifier_fallback.to), 80)}\` was used after \`${plain(String(report.agent_audit.verifier_fallback.reason), 120)}\`.`
-      : "";
+    const switched = report.agent_audit?.verifier_fallback;
+    const retried = report.agent_audit?.verifier_vote_fallbacks;
+    const attempted = Number(retried?.attempted) || 0;
+    // A vote decides to retry alone before the review switches, but its retry
+    // may finish after the switch, so the two are joined without an order.
+    const votes = `${attempted} vote${attempted === 1 ? "" : "s"}`;
+    const outcome = `${Number(retried?.completed) || 0} completed, ${Number(retried?.failed) || 0} failed`;
+    const model = plain(String((switched ?? retried)?.to), 80);
+    const fallback = switched
+      ? ` ${attempted ? `${votes} retried alone on fallback model \`${model}\` (${outcome}), and the verifier also switched to it after` : `Fallback model \`${model}\` was used after`} \`${plain(String(switched.reason), 120)}\`.`
+      : attempted
+        ? ` ${votes} retried alone on fallback model \`${model}\`: ${outcome}.`
+        : "";
     const detail =
       failedVotes || unverifiedHyps
         ? `verification failed (${failedVotes} verifier vote${failedVotes === 1 ? "" : "s"} failed; ${unverifiedHyps} hypothes${unverifiedHyps === 1 ? "is" : "es"} left unverified).${fallback}`
