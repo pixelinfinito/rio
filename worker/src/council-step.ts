@@ -30,6 +30,7 @@ import {
   type MemberRequest,
   render,
   type Pack,
+  type PackInput,
 } from "./council-pack";
 import {
   aggregate,
@@ -187,9 +188,8 @@ export interface CouncilInput {
   executions: Record<string, ExecutionResult>;
   graphs: { base: Graph; head: Graph };
   hops: number;
-  files: (
-    paths: string[],
-  ) => Promise<Record<string, { base: string | null; head: string | null }>>;
+  /** Null when the finding's evidence would exceed the file budget. */
+  files: (paths: string[]) => Promise<PackInput["files"] | null>;
   intent: string;
   guidance: Guidance[];
   /** Base path of each renamed file, by head path. */
@@ -473,7 +473,7 @@ export async function runCouncil(
       const runnerSeconds =
         modelSeconds + experiments.reduce((n, e) => n + (e.seconds ?? 0), 0);
       const cost = {
-        members: participants.length,
+        members: rounds ? participants.length : 0,
         rounds,
         experiments: experiments.filter((e) => e.run).length,
         tokens,
@@ -537,8 +537,16 @@ export async function runCouncil(
         ? { excluded: composition.excluded }
         : {}),
     };
-    if (participants.length < settings.min_members) {
-      // Fewer members could take part than the minimum: no call is made.
+    const enough = participants.length >= settings.min_members;
+    const files = enough
+      ? await input.files(affectedPaths(h, verified.locations))
+      : null;
+    if (!files) {
+      // Do not ask members to decide from an incomplete diff. Keep the
+      // verifier's result and continue with the other selected findings.
+      if (enough)
+        for (const member of participants)
+          memberState.set(member.role, { abstained: true, cause: "budget" });
       finish({
         members: membersOf(),
         experiments: [],
@@ -561,7 +569,7 @@ export async function runCouncil(
       executions: input.executions,
       graphs: input.graphs,
       hops: input.hops,
-      files: await input.files(affectedPaths(h, verified.locations)),
+      files,
       renames: input.renames,
       intent: input.intent,
       guidance: input.guidance,

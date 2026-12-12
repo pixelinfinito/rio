@@ -14,6 +14,7 @@ import {
   WALL_BUDGET_NOTE,
   changedCode,
   changeParts,
+  councilFiles,
   differing,
   incrementalOf,
   renderDiff,
@@ -1089,6 +1090,40 @@ it("compares two rounds without the paths an omit setting added or removed", asy
   ]);
 });
 
+it("bounds council evidence across both versions and keeps renamed pairs together", async () => {
+  const file = (content: string) => ({ mode: 0o100644, content });
+  const snapshot = new MemorySnapshot({
+    base: { old: file("before") },
+    head: { current: file("after"), dense: file("\n".repeat(COUNTED_LINES)) },
+  });
+  const renames = { current: "old" };
+  expect(await councilFiles(snapshot, ["current"], renames)).toEqual({
+    current: { base: "before", head: "after" },
+  });
+  expect(await councilFiles(snapshot, ["dense"], {})).toBeNull();
+  const stat = snapshot.head.stat;
+  snapshot.head.stat = async (path) =>
+    path === "big"
+      ? { ...(await stat("current"))!, path, size: LARGE + 1 }
+      : stat(path);
+  const read = vi.spyOn(snapshot.head, "read");
+  const many = vi.spyOn(snapshot.head, "many");
+  expect(await councilFiles(snapshot, ["big"], {})).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(many).not.toHaveBeenCalled();
+  // Each file fits individually, but their combined size exceeds the pack budget.
+  snapshot.head.stat = async (path) => ({
+    ...(await stat("current"))!,
+    path,
+    size: LARGE,
+  });
+  many.mockImplementation(async (entries) =>
+    entries.map(() => new Uint8Array([65])),
+  );
+  expect(await councilFiles(snapshot, ["a", "b", "c"], {})).toBeNull();
+  expect(many.mock.calls.flatMap(([entries]) => entries)).toHaveLength(2);
+});
+
 it("reads the change since the previous head a few files at a time, and never a file too large to hold", async () => {
   const file = (content: string) => ({ mode: 0o100644, content });
   const lines = (n: number, tag: string) =>
@@ -1191,6 +1226,9 @@ it("counts no lines of a changed file with more than an isolate can hold as stri
   expect(await incrementalOf(memory.base, memory.head, paths)).toEqual([
     { path: "data/lines.csv" },
     { path: "src/a.ts", lines_changed: 2 },
+  ]);
+  expect(await changedCode([{ path: paths[0] }], memory)).toEqual([
+    { path: "data/lines.csv", unshown: true },
   ]);
 });
 
@@ -2570,3 +2608,11 @@ it("does not fail over a rio/agents agent without a fallback model", async () =>
     ),
   ).toBe(true);
 }, 60000);
+
+it("limits diff rendering without changing a prefix at a hunk or clipped line", () => {
+  const before = "unchanged\n" + "b\n".repeat(14) + "last";
+  const after = "one\n" + "b\n".repeat(14) + "x".repeat(800);
+  const text = renderDiff(before, after);
+  for (const budget of [0, 1, 16, 50, 120, 300, 800])
+    expect(renderDiff(before, after, budget)).toBe(text.slice(0, budget));
+});

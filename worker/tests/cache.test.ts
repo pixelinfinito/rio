@@ -6,10 +6,14 @@ import {
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { Store } from "../src/storage";
 import { hash } from "../src/validation";
+import { scrub } from "../src/redaction";
+import { COUNTED_LINES } from "../src/lineage";
+import { LARGE, MemorySnapshot, prefetched } from "../src/snapshot";
 import agentPrompts from "../src/agent-prompts.json";
 import { agents } from "../src/manifests";
 import {
   EVIDENCE_RETENTION_MS,
+  changeHunks,
   ContextMemo,
   context,
   contextHash,
@@ -36,6 +40,51 @@ beforeAll(async () => {
 });
 
 describe("hunks and keys", () => {
+  it("keeps only coordinates and the original scrubbed digest across cache steps", async () => {
+    const before = "a\nold\nb\n";
+    const after = 'a\nsecret="abcdefghijklmnopqrstuvwxyz1234567890"\nb\nnew\n';
+    const full = diffHunks("new.ts", "old.ts", before, after);
+    const compact = await changeHunks(
+      [{ path: "new.ts", old_path: "old.ts" }],
+      async (v) => (v === "head" ? after : before),
+    );
+    expect(hunkHash(scrub(full[0]))).not.toBe(hunkHash(full[0]));
+    expect(compact).toEqual(
+      full.map((h) => ({ ...h, text: "", hunk_hash: hunkHash(scrub(h)) })),
+    );
+    expect(compact.map(hunkHash)).toEqual(full.map((h) => hunkHash(scrub(h))));
+  });
+
+  it("declines the entire cache lookup when a small file has too many lines", async () => {
+    await expect(
+      changeHunks([{ path: "a" }, { path: "b" }], async (v, path) =>
+        v === "base" ? null : path === "a" ? "ok" : "\n".repeat(COUNTED_LINES),
+      ),
+    ).rejects.toThrow("cache diff exceeds line budget");
+  });
+
+  it("never fetches an oversized cache input or graph neighbour whole", async () => {
+    const tree = MemorySnapshot.tree({});
+    const read = vi.spyOn(tree, "read");
+    const many = vi.spyOn(tree, "many");
+    tree.stat = async (path) => ({
+      path,
+      mode: 0o100644,
+      size: LARGE + 1,
+      hash: "",
+      offset: 0,
+      pack: "",
+    });
+    const get = prefetched(
+      { base: tree, head: tree },
+      { base: [], head: ["changed"] },
+    );
+    for (const path of ["changed", "neighbour"])
+      await expect(get("head", path)).rejects.toThrow("whole-file budget");
+    expect(read).not.toHaveBeenCalled();
+    expect(many).not.toHaveBeenCalled();
+  });
+
   it("finds edit runs without context and normalizes trailing whitespace", () => {
     const before = "a\nb\nc\nd\ne\nf\n",
       after = "a\nB\nc\nd\ne\nf\ng  \n";
@@ -1128,4 +1177,18 @@ describe("cache retention", () => {
     ).toBeNull();
     expect(await entries("retention")).toBe(1);
   });
+});
+
+it("preserves deletion-first LCS ties with either side as the shorter row", () => {
+  for (const tail of ["", "\nc", "\nc\nd\ne\nf\ng"]) {
+    const edits = diffHunks("x", "x", "a\nb", "b\na" + tail);
+    expect(edits[0].text).toBe("-a");
+    expect(edits[1].text).toBe("+a" + tail.replaceAll("\n", "\n+"));
+    expect(
+      diffHunks("x", "x", "b\na" + tail, "a\nb").map((h) => h.text),
+    ).toEqual([
+      "-b",
+      tail ? tail.replaceAll("\n", "\n-").slice(1) + "\n+b" : "+b",
+    ]);
+  }
 });

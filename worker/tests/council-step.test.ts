@@ -284,6 +284,41 @@ describe("trigger selection", () => {
 });
 
 describe("round 1 and degradation", () => {
+  it("skips only the finding whose evidence exceeds the file budget", async () => {
+    const large = structuredClone(verified);
+    large.hypothesis.id = "a".repeat(64);
+    large.hypothesis.location.path = "big.ts";
+    const h = harness(
+      {},
+      {
+        verified: [large, verified],
+        files: async (paths) =>
+          paths.includes("big.ts") ? null : packInput.files,
+      },
+    );
+    const outcome = await h.run();
+    expect(outcome.metrics.findings.map((f) => f.status)).toEqual([
+      "skipped",
+      "complete",
+    ]);
+    const first = outcome.verified[0];
+    expect(first.evidence_level).toBe(large.evidence_level);
+    expect(outcome.metrics.findings[0].cost).toMatchObject({
+      members: 0,
+      rounds: 0,
+      tokens: {},
+    });
+    expect(first.council).toMatchObject({ skipped: true, answered: 0 });
+    expect(first.council!.members.every((m) => m.cause === "budget")).toBe(
+      true,
+    );
+    expect(
+      outcome.audit.every((a) => a.finding === verified.hypothesis.id),
+    ).toBe(true);
+    expect(
+      [...h.stored.keys()].some((k) => k.includes(large.hypothesis.id)),
+    ).toBe(false);
+  });
   it("runs a full council with the same pack hash for every member", async () => {
     const h = harness({});
     const outcome = await h.run();

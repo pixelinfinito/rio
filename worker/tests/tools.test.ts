@@ -712,3 +712,45 @@ describe("other tools", () => {
     ).rejects.toThrow(/past its end/);
   });
 });
+
+it("streams verifier ranges across UTF-8 and line boundaries, rejecting a binary tail", async () => {
+  const { visitFileRange } = await import("../src/tools");
+  const memory = new MemorySnapshot(snapshot);
+  const stat = memory.head.stat;
+  memory.head.stat = async (path) => ({
+    ...(await stat(path)!),
+    size: STREAM_READ_BYTES + 1,
+  });
+  memory.head.read = async () => {
+    throw new Error("whole file read");
+  };
+  let corrupt = false;
+  memory.head.stream = async () =>
+    new ReadableStream({
+      start(controller) {
+        const data = new TextEncoder().encode("skip\naé\nb\nlast\n");
+        for (const byte of data) controller.enqueue(Uint8Array.of(byte));
+        if (corrupt) controller.enqueue(Uint8Array.of(0xff));
+        controller.close();
+      },
+    });
+  const range = async (start: number, end: number) => {
+    let text = "";
+    const count = await visitFileRange(
+      memory,
+      "main.ts",
+      "head",
+      start,
+      end,
+      (piece) => {
+        text += piece;
+      },
+    );
+    return { text, count };
+  };
+  expect(await range(2, 3)).toEqual({ text: "aé\nb", count: 5 });
+  expect(await range(4, 5)).toEqual({ text: "last\n", count: 5 });
+  expect(await range(6, 7)).toEqual({ text: "", count: 5 });
+  corrupt = true;
+  await expect(range(1, 1)).rejects.toThrow();
+});

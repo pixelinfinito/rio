@@ -77,15 +77,8 @@ import {
 } from "./combine";
 import agentPrompts from "./agent-prompts.json";
 import { agents } from "./manifests";
-import {
-  changedContents,
-  frameworks,
-  inventory,
-  manifestPaths,
-  touchedKinds,
-  type ContractEntry,
-} from "./contracts";
-import { applicability, catalog, changeContext, traceInputs } from "./catalogs";
+import { analyseChange } from "./analysis";
+import { applicability, catalog } from "./catalogs";
 import { triage, type Plan } from "./triage";
 import {
   VerifierBreaker,
@@ -150,7 +143,7 @@ import { announceReview, settleAnnouncement } from "./announce";
 import {
   changeHunks,
   ContextMemo,
-  diffHunks,
+  diffRanges,
   context as cacheContext,
   expire,
   hunkHash,
@@ -164,6 +157,7 @@ import {
 } from "./cache";
 import {
   applyLineage,
+  fitsLineBudget,
   incrementalChanges,
   loadContext,
   persistStatements,
@@ -174,7 +168,6 @@ import {
 import {
   BATCH_BYTES,
   LARGE,
-  SYMLINK,
   StoredSnapshot,
   compareUtf8,
   entriesOf,
@@ -186,7 +179,6 @@ import {
   prefetched,
   type ChangeTexts,
   type Entry,
-  textOf,
   type SnapshotReader,
   type TreeReader,
 } from "./snapshot";
@@ -246,7 +238,11 @@ const LONGEST_LINE = 400;
  * lines marked `-`, added lines `+`, and the head line number before every
  * line the head has.
  */
-export function renderDiff(before: string | null, after: string | null) {
+export function renderDiff(
+  before: string | null,
+  after: string | null,
+  limit = Infinity,
+) {
   const split = (text: string | null) =>
     text === null ? [] : text.replace(/\n$/, "").split("\n");
   const a = split(before),
@@ -256,33 +252,95 @@ export function renderDiff(before: string | null, after: string | null) {
     line.length > LONGEST_LINE ? `${line.slice(0, LONGEST_LINE)}…` : line;
   const head = (n: number, mark: string) =>
     `${String(n).padStart(width)} ${mark}${clip(b[n - 1])}`;
-  const hunks = diffHunks("", "", before, after);
+  const hunks = diffRanges(a, b);
   const out: string[] = [];
+  let written = 0;
+  const append = (line: string) => {
+    out.push(line);
+    written += line.length + 1;
+  };
   // The last head line written.
   let shown = 0;
-  hunks.forEach((h, i) => {
+  for (const [i, h] of hunks.entries()) {
+    if (written > limit) break;
     const from = Math.max(shown + 1, h.head.start - CONTEXT_LINES);
     if (i === 0 || from > shown + 1)
-      out.push(
+      append(
         `@@ -${h.base.start},${h.base.count} +${h.head.start},${h.head.count} @@`,
       );
-    for (let n = from; n < h.head.start; n++) out.push(head(n, " "));
-    for (let k = 0; k < h.base.count; k++)
-      out.push(`${" ".repeat(width)} -${clip(a[h.base.start - 1 + k])}`);
-    for (let k = 0; k < h.head.count; k++)
-      out.push(head(h.head.start + k, "+"));
+    for (let n = from; n < h.head.start; n++) append(head(n, " "));
+    for (let k = 0; k < h.base.count && written <= limit; k++)
+      append(`${" ".repeat(width)} -${clip(a[h.base.start - 1 + k])}`);
+    for (let k = 0; k < h.head.count && written <= limit; k++)
+      append(head(h.head.start + k, "+"));
     shown = h.head.start + h.head.count - 1;
     const until = Math.min(
       b.length,
       shown + CONTEXT_LINES,
       i + 1 < hunks.length ? hunks[i + 1].head.start - 1 : Infinity,
     );
-    for (let n = shown + 1; n <= until; n++) out.push(head(n, " "));
+    for (let n = shown + 1; n <= until; n++) append(head(n, " "));
     shown = Math.max(shown, until);
-  });
-  return out.join("\n");
+  }
+  return out.join("\n").slice(0, limit);
 }
 
+/** Yield one preview at a time so sizing the parts retains only numbers. */
+async function* previews(
+  changed: Submission["changed"],
+  snapshot: SnapshotReader,
+  budget: number,
+) {
+  for (const [index, file] of changed.entries()) {
+    const shown: any = { path: file.path };
+
+    if (index >= CHANGE_PROMPT_FILES) {
+      shown.unshown = true;
+      yield shown;
+      continue;
+    }
+    const old = file.old_path ?? file.path;
+    if (old !== file.path) shown.old_path = old;
+    const entries = {
+      base: await snapshot.base.stat(old),
+      head: await snapshot.head.stat(file.path),
+    };
+    const large = Math.max(entries.base?.size ?? 0, entries.head?.size ?? 0);
+    if (large > LARGE) {
+      shown.omitted = true;
+      shown.bytes = large;
+      yield shown;
+      continue;
+    }
+    const texts: Record<"base" | "head", string | null> = {
+      base: null,
+      head: null,
+    };
+    for (const version of ["base", "head"] as const) {
+      const entry = entries[version];
+      if (!entry) continue;
+      const text = decodeText(await snapshot[version].read(entry));
+      if (text === null) {
+        shown.binary = true;
+        break;
+      }
+      texts[version] = text;
+    }
+    if (shown.binary) {
+      yield shown;
+      continue;
+    }
+    if (!fitsLineBudget(texts.base, texts.head)) {
+      shown.unshown = true;
+      yield shown;
+      continue;
+    }
+    if (!entries.base) shown.change = "added";
+    else if (!entries.head) shown.change = "deleted";
+    shown.diff = renderDiff(texts.base, texts.head, budget + 1);
+    yield shown;
+  }
+}
 /**
  * The change itself for an agent's prompt: every changed file's diff, within
  * a character budget shared so that short diffs are whole and the longest are
@@ -298,44 +356,12 @@ export async function changedCode(
 ) {
   const files: any[] = [];
   const diffs: { file: any; diff: string }[] = [];
-  for (const [index, file] of changed.entries()) {
-    const shown: any = { path: file.path };
-    files.push(shown);
-    if (index >= CHANGE_PROMPT_FILES) {
-      shown.unshown = true;
-      continue;
+  for await (const file of previews(changed, snapshot, budget)) {
+    files.push(file);
+    if (file.diff !== undefined) {
+      diffs.push({ file, diff: file.diff });
+      delete file.diff;
     }
-    const old = file.old_path ?? file.path;
-    if (old !== file.path) shown.old_path = old;
-    const entries = {
-      base: await snapshot.base.stat(old),
-      head: await snapshot.head.stat(file.path),
-    };
-    const large = Math.max(entries.base?.size ?? 0, entries.head?.size ?? 0);
-    if (large > LARGE) {
-      shown.omitted = true;
-      shown.bytes = large;
-      continue;
-    }
-    const texts: Record<"base" | "head", string | null> = {
-      base: null,
-      head: null,
-    };
-    for (const version of ["base", "head"] as const) {
-      const entry = entries[version];
-      if (!entry) continue;
-      const held = fileOf(entry, await snapshot[version].read(entry));
-      if (held.encoding === "base64") shown.binary = true;
-      else texts[version] = held.content;
-    }
-    if (shown.binary) continue;
-    if (!entries.base) shown.change = "added";
-    else if (!entries.head) shown.change = "deleted";
-    // No diff of one file is read past the whole budget.
-    diffs.push({
-      file: shown,
-      diff: renderDiff(texts.base, texts.head).slice(0, budget + 1),
-    });
   }
   let remaining = budget;
   const shortestFirst = [...diffs].sort(
@@ -373,9 +399,9 @@ export async function changeParts(
 ): Promise<string[][]> {
   if (most < 2 || changed.length < 2) return [];
   // A file the prompt only names still costs the agent a read.
-  const sizes = (
-    await changedCode(changed, snapshot, Number.MAX_SAFE_INTEGER)
-  ).map((f) => Math.min(budget, Math.max(SHORTEST_CUT, f.diff?.length ?? 0)));
+  const sizes: number[] = [];
+  for await (const f of previews(changed, snapshot, budget))
+    sizes.push(Math.min(budget, Math.max(SHORTEST_CUT, f.diff?.length ?? 0)));
   const total = sizes.reduce((a, b) => a + b, 0);
   const count = Math.min(most, MOST_PARTS, Math.ceil(total / budget));
   if (count < 2) return [];
@@ -505,16 +531,31 @@ export async function incrementalOf(
     x.path < y.path ? -1 : x.path > y.path ? 1 : 0,
   );
 }
-/** Every text file of a tree once, in path order, for textual consumers. */
-async function* textFiles(tree: TreeReader): AsyncGenerator<[string, string]> {
-  for await (const batch of tree.batches(
-    (e) =>
-      e.mode !== SYMLINK && /\.(?:[cm]?[jt]sx?|py|rs|sql|sh)$/.test(e.path),
-  ))
-    for (const [entry, bytes] of batch) {
-      const text = bytes ? decodeText(bytes) : null;
-      if (text !== null) yield [entry.path, text];
-    }
+/**
+ * The council holds every affected file until it builds the evidence pack.
+ * Allow one maximum-sized pair in total and skip this finding if either side
+ * would be omitted or the pack would split too many lines.
+ */
+export async function councilFiles(
+  snapshot: SnapshotReader,
+  paths: string[],
+  renames: Record<string, string>,
+) {
+  const changed = paths.map((path) => ({
+    path,
+    old_path: Object.hasOwn(renames, path) ? renames[path] : path,
+  }));
+  const texts = await changeTexts(snapshot, changed, 2 * LARGE);
+  if (texts.omitted.files) return null;
+  const files: Record<string, { base: string | null; head: string | null }> =
+    Object.create(null);
+  for (const { path, old_path } of changed) {
+    const base = texts.base[old_path],
+      head = texts.head[path];
+    if (!fitsLineBudget(base, head)) return null;
+    files[path] = { base, head };
+  }
+  return files;
 }
 const REASONS: UnassessedReason[] = [
   "budget",
@@ -703,9 +744,13 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
     const report = structuredClone(submission.report);
     // A change whose text exceeds the budget is analysed without its largest
     // files, and the report says so, once per consumer.
-    const unread = (what: string, omitted: ChangeTexts["omitted"]) => {
+    const unread = (
+      what: string,
+      omitted: ChangeTexts["omitted"],
+      total = submission.changed.length,
+    ) => {
       if (!omitted.files) return;
-      const note = `Change text exceeds the host budget: ${what} did not read ${omitted.files} of ${submission.changed.length} changed files (${Math.ceil(omitted.bytes / 1048576)} MiB, the largest); signals in them are missing from this review.`;
+      const note = `Change text exceeds the host budget: ${what} did not read ${omitted.files} of ${total} changed files (${Math.ceil(omitted.bytes / 1048576)} MiB, the largest); signals in them are missing from this review.`;
       if (!report.footer.notes.includes(note)) report.footer.notes.push(note);
     };
     // Steps read files on demand. Triage reads the changed text files inside a
@@ -1417,21 +1462,14 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             executions,
             graphs,
             hops: graphHops,
-            // A renamed file's base is read at its old path.
             files: async (paths) => {
-              const files: Record<
-                string,
-                { base: string | null; head: string | null }
-              > = {};
-              const read = prefetched(snapshot, {
-                base: paths.map((path) => renames[path] ?? path),
-                head: paths,
-              });
-              for (const path of paths)
-                files[path] = {
-                  base: await read("base", renames[path] ?? path),
-                  head: await read("head", path),
-                };
+              const files = await councilFiles(snapshot, paths, renames);
+              if (!files) {
+                const note =
+                  "Council skipped findings that exceeded its file or line budget. Verifier results stand for those findings.";
+                if (!report.footer.notes.includes(note))
+                  report.footer.notes.push(note);
+              }
               return files;
             },
             renames,
@@ -1899,62 +1937,28 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
               snapshot,
               focus: plan.suggested_focus,
             };
-        // The contract inventory and the change context are deterministic; they
-        // are computed once per step and replayed from the step result. Without
-        // the files (`pathsOnly`) they are what the changed paths alone say.
-        const analyse = async (pathsOnly: boolean) => {
-          const contents: ChangeTexts = pathsOnly
-            ? { base: {}, head: {}, omitted: { files: 0, bytes: 0 } }
-            : await changedContents(reviewed.changed, reviewed.snapshot);
-          const entries = pathsOnly
-            ? []
-            : await inventory({
-                changed: reviewed.changed,
-                contents,
-                graphs,
-                hops: graphHops,
-                read: (version, path) =>
-                  textOf(reviewed.snapshot[version], path),
-                scan: (version) => textFiles(reviewed.snapshot[version]),
-              });
-          const manifests: [string, string][] = [];
-          if (!pathsOnly)
-            for (const path of manifestPaths(reviewed.changed))
-              for (const version of ["head", "base"] as const) {
-                const text = await textOf(reviewed.snapshot[version], path);
-                if (text !== null) {
-                  manifests.push([path, text]);
-                  break;
-                }
-              }
-          const context = changeContext({
-            changed: reviewed.changed,
-            contents,
-            frameworks: frameworks(manifests, reviewed.changed),
-            node_kinds: touchedKinds(entries, reviewed.changed, contents),
-            sensitive_paths: triageOptions.sensitive_paths ?? [],
-          });
-          const catalogName = security
-            ? (s.with.catalog ?? "owasp-top10-2025")
-            : null;
-          const items = catalogName
-            ? applicability(catalogName, context).applicable
-            : [];
-          return {
-            inventory: entries,
-            context,
-            trace: catalogName
-              ? traceInputs(items, reviewed.changed, contents, graphs)
-              : null,
-            omitted: contents.omitted,
-            failed: pathsOnly,
-          };
-        };
+        const scheduled = selected.slice(0, active.agents_max ?? 3);
+        const analyse = (pathsOnly: boolean) =>
+          analyseChange(
+            {
+              ...reviewed,
+              graphs,
+              hops: graphHops,
+              catalogName: security
+                ? (s.with.catalog ?? "owasp-top10-2025")
+                : null,
+              sensitivePaths: triageOptions.sensitive_paths ?? [],
+            },
+            pathsOnly,
+          );
         let analysis: Awaited<ReturnType<typeof analyse>> | null = null;
-        if (selected.length && !unchanged)
+        if (
+          !unchanged &&
+          (scheduled.includes("contracts") || scheduled.includes("security"))
+        )
           try {
             analysis = await step.do(`analysis-${s.id}`, ANALYSIS_STEP, () =>
-              holding(() => analyse(false)),
+              analyse(false),
             );
           } catch (error) {
             // A step that ended at a platform limit ends there again: the
@@ -1969,6 +1973,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           unread(
             security ? "the security analysis" : "the contract inventory",
             analysis.omitted,
+            reviewed.changed.length,
           );
         // The plan says why a contracts-capable agent did not run.
         if (!security && !unchanged)
@@ -1976,9 +1981,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             if (manifest.contracts && !selected.includes(name))
               skippedAgents[name] =
                 "not selected: triage's public_contracts signal did not fire (no exported declaration, route, table, event, CLI flag or configuration key changed)";
-        for (const agent of unchanged
-          ? []
-          : selected.slice(0, active.agents_max ?? 3)) {
+        for (const agent of unchanged ? [] : scheduled) {
           const declaration = (s.agents ?? []).find((a) =>
             Object.hasOwn(a, agent),
           );
@@ -2016,7 +2019,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             agentData = `\n${dataBlock("contract inventory", analysis!.inventory)}`;
           if (agent === "security") {
             catalogName = s.with.catalog ?? "owasp-top10-2025";
-            const split = applicability(catalogName!, analysis!.context);
+            const split = applicability(catalogName!, analysis!.context!);
             applicable = split.applicable;
             coverage = {
               catalog: catalogName as any,
@@ -2149,10 +2152,16 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                 const sorted = [...files].sort((a, b) =>
                   a.path.localeCompare(b.path),
                 );
-                return prefetched(reviewed.snapshot, {
-                  base: sorted.map((f) => f.old_path ?? f.path),
-                  head: sorted.map((f) => f.path),
-                });
+                // Parts run concurrently. Share a window's worth of text
+                // between them instead of allocating two 8 MiB windows each.
+                return prefetched(
+                  reviewed.snapshot,
+                  {
+                    base: sorted.map((f) => f.old_path ?? f.path),
+                    head: sorted.map((f) => f.path),
+                  },
+                  BATCH_BYTES / Math.max(1, parts.length),
+                );
               };
               try {
                 // The change's hunks, then their keys and hits in chunks: each
@@ -2749,7 +2758,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           if (covered.length) coverage = combineCoverage(applicable, covered);
           if (agent === "contracts" && reviews.some((r) => r.generated)) {
             const unresolved = analysis!.inventory.filter(
-              (e: ContractEntry) => e.unresolved.length,
+              (e) => e.unresolved.length,
             ).length;
             if (unresolved)
               report.footer.notes.push(

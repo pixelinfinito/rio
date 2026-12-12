@@ -213,44 +213,85 @@ async function* baseAfterHead(
     await head.return?.(undefined);
   }
 }
-/** Batches of a tree read from storage at a time while its archive is written. */
+/** The tar reader accepts members in any order within one version. Keep a
+ * window of metadata so adjacent bytes of a pack land in the same read,
+ * even when the repository's path order interleaves many different packs. */
+async function* archiveEntries(tree: TreeReader) {
+  const window: Entry[] = [];
+  const ordered = () =>
+    window.sort((a, b) =>
+      a.pack === b.pack ? a.offset - b.offset : a.pack < b.pack ? -1 : 1,
+    );
+  for await (const entry of tree.list()) {
+    if (entry.mode === SYMLINK) continue;
+    window.push(entry);
+    if (window.length === 4 * BATCH_ENTRIES) {
+      yield* ordered();
+      window.length = 0;
+    }
+  }
+  yield* ordered();
+}
+
+async function* archiveGroups(tree: TreeReader) {
+  let batch: Entry[] = [],
+    size = 0;
+  for await (const entry of archiveEntries(tree)) {
+    const bytes = entry.size > LARGE ? 0 : entry.size;
+    if (
+      batch.length &&
+      (batch.length >= BATCH_ENTRIES || size + bytes > BATCH_BYTES)
+    ) {
+      yield { batch, size };
+      batch = [];
+      size = 0;
+    }
+    batch.push(entry);
+    size += bytes;
+  }
+  if (batch.length) yield { batch, size };
+}
+
+/** Read ahead by at most four batches and eight MiB of file contents.
+ * A single 8 MiB file consumes the entire allowance. Files above LARGE
+ * are streamed when written and cost no read-ahead bytes. */
 const AHEAD = 4;
-/**
- * A tree's regular files in path order with their bytes, in batches of a few
- * MiB, `AHEAD` of them read at once. A storage read takes about a fifth of a
- * second before its first byte whatever its length, and a batch is one or
- * two reads: taken one after the other, a tree of a GiB reached the
- * container at 8 MiB/s, slower than the container reads it.
- */
-async function* ahead(
+export async function* archiveBatches(
   tree: TreeReader,
 ): AsyncGenerator<[Entry, Uint8Array | null][]> {
-  const pending: Promise<[Entry, Uint8Array | null][]>[] = [];
-  const load = (entries: Entry[]) => {
+  const pending: {
+    read: Promise<[Entry, Uint8Array | null][]>;
+    size: number;
+  }[] = [];
+  let held = 0;
+  const take = () => {
+    const { read, size } = pending.shift()!;
+    held -= size;
+    return read;
+  };
+  const load = (entries: Entry[], size: number) => {
     const read = tree
       .many(entries)
       .then((bytes) =>
-        entries.map((entry, i): [Entry, Uint8Array | null] => [entry, bytes[i]]),
+        entries.map((entry, i): [Entry, Uint8Array | null] => [
+          entry,
+          bytes[i],
+        ]),
       );
     // A failed read surfaces when its batch is awaited, in order.
     read.catch(() => {});
-    pending.push(read);
+    pending.push({ read, size });
+    held += size;
   };
-  let batch: Entry[] = [],
-    size = 0;
-  for await (const entry of tree.list()) {
-    if (entry.mode === SYMLINK) continue;
-    batch.push(entry);
-    size += entry.size > LARGE ? 0 : entry.size;
-    if (batch.length >= BATCH_ENTRIES || size >= BATCH_BYTES) {
-      load(batch);
-      batch = [];
-      size = 0;
-      if (pending.length >= AHEAD) yield await pending.shift()!;
-    }
+  for await (const { batch, size } of archiveGroups(tree)) {
+    while (
+      pending.length &&
+      (pending.length >= AHEAD || held + size > AHEAD * BATCH_BYTES)
+    )
+      yield await take();
+    load(batch, size);
   }
-  if (batch.length) load(batch);
-  while (pending.length) yield await pending.shift()!;
+  while (pending.length) yield await take();
 }
 /** What a job's archive stream measured while it was read. */
 export interface Transfer {
@@ -272,7 +313,15 @@ export async function jobInput(
   job: Execution,
   options: { shared?: boolean; measured?: Transfer } = {},
 ): Promise<ReadableStream<Uint8Array>> {
-  const snapshot = await snapshotFor(env, job);
+  return snapshotInput(await snapshotFor(env, job), job, options);
+}
+
+/** Reuse the tenant-resolved snapshot that supplied the transfer budget. */
+export async function snapshotInput(
+  snapshot: StoredSnapshot,
+  job: Execution,
+  options: { shared?: boolean; measured?: Transfer } = {},
+): Promise<ReadableStream<Uint8Array>> {
   const links: Partial<Record<Version, Record<string, string>>> = {};
   for (const version of job.needs)
     links[version] = await snapshot.links(version);
@@ -288,7 +337,7 @@ export async function jobInput(
         continue;
       }
       const tree = snapshot[version];
-      for await (const batch of ahead(tree))
+      for await (const batch of archiveBatches(tree))
         yield* members(version, tree, batch);
     }
     yield new Uint8Array(BLOCK * 2);
