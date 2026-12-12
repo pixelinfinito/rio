@@ -531,6 +531,32 @@ export async function incrementalOf(
     x.path < y.path ? -1 : x.path > y.path ? 1 : 0,
   );
 }
+/**
+ * The council holds every affected file until it builds the evidence pack.
+ * Allow one maximum-sized pair in total and skip this finding if either side
+ * would be omitted or the pack would split too many lines.
+ */
+export async function councilFiles(
+  snapshot: SnapshotReader,
+  paths: string[],
+  renames: Record<string, string>,
+) {
+  const changed = paths.map((path) => ({
+    path,
+    old_path: Object.hasOwn(renames, path) ? renames[path] : path,
+  }));
+  const texts = await changeTexts(snapshot, changed, 2 * LARGE);
+  if (texts.omitted.files) return null;
+  const files: Record<string, { base: string | null; head: string | null }> =
+    Object.create(null);
+  for (const { path, old_path } of changed) {
+    const base = texts.base[old_path],
+      head = texts.head[path];
+    if (!fitsLineBudget(base, head)) return null;
+    files[path] = { base, head };
+  }
+  return files;
+}
 const REASONS: UnassessedReason[] = [
   "budget",
   "no_evidence",
@@ -1436,21 +1462,14 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
             executions,
             graphs,
             hops: graphHops,
-            // A renamed file's base is read at its old path.
             files: async (paths) => {
-              const files: Record<
-                string,
-                { base: string | null; head: string | null }
-              > = {};
-              const read = prefetched(snapshot, {
-                base: paths.map((path) => renames[path] ?? path),
-                head: paths,
-              });
-              for (const path of paths)
-                files[path] = {
-                  base: await read("base", renames[path] ?? path),
-                  head: await read("head", path),
-                };
+              const files = await councilFiles(snapshot, paths, renames);
+              if (!files) {
+                const note =
+                  "Council skipped findings that exceeded its file or line budget. Verifier results stand for those findings.";
+                if (!report.footer.notes.includes(note))
+                  report.footer.notes.push(note);
+              }
               return files;
             },
             renames,

@@ -11,6 +11,7 @@ import { SandboxRunner, stopped } from "../src/sandbox";
 import { OUTPUT_LIMIT, Tools } from "../src/tools";
 import {
   BATCH_BYTES,
+  LARGE,
   StoredSnapshot,
   changeTexts,
   entriesOf,
@@ -678,6 +679,25 @@ describe("snapshot reader", () => {
       1 + stored.chunks + reader.reads.length,
     );
     expect(reader.reads.length).toBeLessThanOrEqual(stored.packs);
+  });
+  it("rejects oversized single and bulk text reads before fetching content", async () => {
+    const tree = MemorySnapshot.tree({});
+    const read = vi.spyOn(tree, "read");
+    const many = vi.spyOn(tree, "many");
+    tree.stat = async (path) => ({
+      path,
+      mode: 0o100644,
+      size: path === "big" ? LARGE + 1 : 1,
+      hash: "",
+      pack: "",
+      offset: 0,
+    });
+    await expect(textOf(tree, "big")).rejects.toThrow("whole-file budget");
+    await expect(textsOf(tree, ["small", "big"])).rejects.toThrow(
+      "whole-file budget",
+    );
+    expect(read).not.toHaveBeenCalled();
+    expect(many).not.toHaveBeenCalled();
   });
   it("reads many texts in batches with the results of one read per path", async () => {
     const stored = await storeSnapshot(testEnv, many, "owner", { pack: 2048 });

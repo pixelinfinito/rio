@@ -217,7 +217,10 @@ export async function materialize(
     files[entry.path] = fileOf(entry, await tree.read(entry));
   return files;
 }
-/** Text of a file, or null when it is missing, binary or a link. */
+/**
+ * Return null for missing files, binary files and links. Reject regular files
+ * over LARGE so a cache key cannot mistake unread content for an absent file.
+ */
 export async function textOf(
   tree: TreeReader,
   path: string,
@@ -230,8 +233,8 @@ export async function textOf(
 /**
  * `textOf` for many paths, a few reads per pack instead of one per file: a
  * change of thousands of files costs tens of storage requests, the manifest
- * included. Paths that are missing, binary or links map to null. The caller
- * bounds what it asks for.
+ * included. The same null and size rules apply as in `textOf`. The caller
+ * bounds the total text it keeps.
  */
 export async function textsOf(
   tree: TreeReader,
@@ -246,6 +249,10 @@ export async function textsOf(
     .sort((a, b) =>
       a.pack === b.pack ? a.offset - b.offset : a.pack < b.pack ? -1 : 1,
     );
+  invariant(
+    entries.every((entry) => entry.size <= LARGE),
+    "snapshot text exceeds whole-file budget",
+  );
   for (let start = 0; start < entries.length;) {
     let end = start,
       size = 0;
@@ -257,8 +264,11 @@ export async function textsOf(
       size += entries[end++].size;
     const group = entries.slice(start, end);
     const bytes = await tree.many(group);
-    for (const [i, entry] of group.entries())
-      texts.set(entry.path, decodeText(bytes[i] ?? (await tree.read(entry))));
+    for (const [i, entry] of group.entries()) {
+      const content = bytes[i];
+      invariant(content != null, "snapshot content missing");
+      texts.set(entry.path, decodeText(content));
+    }
     start = end;
   }
   return texts;
@@ -364,8 +374,8 @@ export async function changeTexts(
   budget = CHANGE_BYTES,
 ): Promise<ChangeTexts> {
   const result: ChangeTexts = {
-    base: {},
-    head: {},
+    base: Object.create(null),
+    head: Object.create(null),
     omitted: { files: 0, bytes: 0 },
   };
   const sized = async (version: Version, paths: string[]) => {
@@ -462,7 +472,7 @@ export async function holding<T>(work: () => Promise<T>): Promise<T> {
 /**
  * A text reader over both trees for paths read in the given order: it fetches
  * a window of them at a time, in batches, and holds one window per version.
- * Any other path is read when asked for.
+ * Any other path is read when asked for. Both routes reject files over LARGE.
  */
 export function prefetched(
   snapshot: SnapshotReader,

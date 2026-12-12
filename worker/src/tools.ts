@@ -116,9 +116,10 @@ export async function readFile(
   return text;
 }
 /**
- * Visit the requested 1-based inclusive lines in pieces, including the
- * newlines between them. Decode to EOF even after the range to reject binary
- * tails. The return value is the file's line count, including a final empty line.
+ * Concatenate the pieces to obtain the requested 1-based inclusive lines
+ * with their intervening newlines. A piece may be empty or end mid-line.
+ * Decode to EOF to reject binary tails. Return the file's line count,
+ * including a final empty line.
  */
 export async function visitFileRange(
   snapshot: SnapshotReader,

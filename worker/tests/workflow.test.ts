@@ -14,6 +14,7 @@ import {
   WALL_BUDGET_NOTE,
   changedCode,
   changeParts,
+  councilFiles,
   differing,
   incrementalOf,
   renderDiff,
@@ -1087,6 +1088,40 @@ it("compares two rounds without the paths an omit setting added or removed", asy
   expect(await differing(rounds.base, rounds.head, new Set())).toEqual([
     "src/a.ts",
   ]);
+});
+
+it("bounds council evidence across both versions and keeps renamed pairs together", async () => {
+  const file = (content: string) => ({ mode: 0o100644, content });
+  const snapshot = new MemorySnapshot({
+    base: { old: file("before") },
+    head: { current: file("after"), dense: file("\n".repeat(COUNTED_LINES)) },
+  });
+  const renames = { current: "old" };
+  expect(await councilFiles(snapshot, ["current"], renames)).toEqual({
+    current: { base: "before", head: "after" },
+  });
+  expect(await councilFiles(snapshot, ["dense"], {})).toBeNull();
+  const stat = snapshot.head.stat;
+  snapshot.head.stat = async (path) =>
+    path === "big"
+      ? { ...(await stat("current"))!, path, size: LARGE + 1 }
+      : stat(path);
+  const read = vi.spyOn(snapshot.head, "read");
+  const many = vi.spyOn(snapshot.head, "many");
+  expect(await councilFiles(snapshot, ["big"], {})).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+  expect(many).not.toHaveBeenCalled();
+  // Each file fits individually, but their combined size exceeds the pack budget.
+  snapshot.head.stat = async (path) => ({
+    ...(await stat("current"))!,
+    path,
+    size: LARGE,
+  });
+  many.mockImplementation(async (entries) =>
+    entries.map(() => new Uint8Array([65])),
+  );
+  expect(await councilFiles(snapshot, ["a", "b", "c"], {})).toBeNull();
+  expect(many.mock.calls.flatMap(([entries]) => entries)).toHaveLength(2);
 });
 
 it("reads the change since the previous head a few files at a time, and never a file too large to hold", async () => {
