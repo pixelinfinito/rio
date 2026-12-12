@@ -29,7 +29,7 @@ import {
   dataBlock,
   filteredLines,
   guidanceBlock,
-  readFile,
+  visitFileRange,
   Tools,
 } from "./tools";
 import { validateAnswer, validateHypotheses } from "./validation";
@@ -58,7 +58,9 @@ export function classifyVerifierFailure(
   }
   if (
     /provider failed \(5\d\d\)/i.test(message) ||
-    /omitted content or usage|timeout/i.test(message)
+    /omitted content or usage|provider returned invalid JSON|timeout/i.test(
+      message,
+    )
   )
     return "transient";
   return null;
@@ -257,17 +259,24 @@ async function cited(
       ref.excerpt?.trim()
     ) {
       try {
-        const lines = (await readFile(reader, ref.path, "head")).split("\n");
-        if (ref.line_end! <= lines.length) {
-          const slice = lines
-            .slice(ref.line_start! - 1, ref.line_end!)
-            .join("\n")
-            .replace(/\s+/g, " ")
-            .trim();
-          const excerpt = ref.excerpt.replace(/\s+/g, " ").trim();
-          if (excerpt && slice.includes(excerpt))
-            verifiedCitations.add(citationKey(ref));
-        }
+        const excerpt = ref.excerpt.replace(/\s+/g, " ").trim();
+        let tail = "",
+          matched = false;
+        const lines = await visitFileRange(
+          reader,
+          ref.path,
+          "head",
+          ref.line_start!,
+          ref.line_end!,
+          (piece) => {
+            if (matched) return;
+            const text = (tail + piece).replace(/\s+/g, " ");
+            matched = text.includes(excerpt);
+            tail = text.slice(-excerpt.length);
+          },
+        );
+        if (matched && ref.line_end! <= lines)
+          verifiedCitations.add(citationKey(ref));
       } catch {
         /* Leave unverified when the head file cannot be read cleanly. */
       }
@@ -316,18 +325,35 @@ export async function blindBlocks(o: VerifyOptions): Promise<string> {
       // spanning hundreds of lines must not fill the allowance on the first turn.
       let remaining = CONTEXT_BYTES;
       let omitted = 0;
+      const excerpt = async (path: string, start: number, end: number) => {
+        let text = "";
+        const last = start + SYMBOL_LINES - 1;
+        const count = await visitFileRange(
+          reader,
+          path,
+          v,
+          start,
+          Math.min(end, last),
+          (piece) => {
+            if (text.length <= remaining)
+              text += piece.slice(0, remaining + 1 - text.length);
+          },
+        );
+        return {
+          content: text.slice(0, remaining),
+          truncated: text.length > remaining || Math.min(count, end) > last,
+        };
+      };
       for (const n of nodes) {
         if (remaining <= 0) {
           omitted++;
           continue;
         }
-        const lines = (await readFile(reader, n!.path, v))
-          .split("\n")
-          .slice(n!.line_start - 1, n!.line_end);
-        let content = lines.slice(0, SYMBOL_LINES).join("\n");
-        const truncated =
-          lines.length > SYMBOL_LINES || content.length > remaining;
-        content = content.slice(0, Math.max(0, remaining));
+        const { content, truncated } = await excerpt(
+          n!.path,
+          n!.line_start,
+          n!.line_end,
+        );
         remaining -= content.length;
         symbols.push({
           node: n,
@@ -341,13 +367,13 @@ export async function blindBlocks(o: VerifyOptions): Promise<string> {
       let fallbackTruncated = false;
       if (!nodes.length && (await reader[v].stat(location.path))) {
         const start = Math.max(0, location.line_start - 20);
-        const window = (await readFile(reader, location.path, v))
-          .split("\n")
-          .slice(start, location.line_end + 20);
-        const text = window.slice(0, SYMBOL_LINES).join("\n");
-        fallback = text.slice(0, CONTEXT_BYTES);
-        fallbackTruncated =
-          window.length > SYMBOL_LINES || text.length > CONTEXT_BYTES;
+        const window = await excerpt(
+          location.path,
+          start + 1,
+          location.line_end + 20,
+        );
+        fallback = window.content;
+        fallbackTruncated = window.truncated;
       } else if (!nodes.length) fallback = null;
       return {
         version,
@@ -434,6 +460,9 @@ export async function verifyHypothesis(
     o.profile.verify.model ??
     (o.profile.models.verifier ? "verifier" : "default");
   const votes: Vote[] = [];
+  // The location, code, and guidance are identical for this panel. Only
+  // conversations and model-specific partitions belong to individual voters.
+  let panelContext: Promise<string> | undefined;
   // The first `quorum` voters run alone. When they all complete and agree, on
   // the level and on the category, no later vote can change either, so the
   // remaining voters are not asked. Bounded fan-out still creates isolated
@@ -484,7 +513,12 @@ export async function verifyHypothesis(
             const allowance = {
               remaining: o.verifyTokens ?? DEFAULT_VERIFY_TOKENS,
             };
-            const blocks = await blindBlocks(o);
+            const blocks = await (panelContext ??= blindBlocks(o).catch(
+              (error) => {
+                panelContext = undefined;
+                throw error;
+              },
+            ));
             const tools = o.tools(voter);
             const messages: ModelRequest["messages"] = [];
             const options = {
@@ -533,6 +567,8 @@ export async function verifyHypothesis(
                   dispatch: blindDispatch,
                   ...(blindLimited ? { maxTurns: BLIND_TURNS } : {}),
                   phase: "verify-blind",
+                  finalCorrection:
+                    'Host: return only one JSON object with "result" containing the array of independently identified hypotheses. Use {"result":[]} if you found none. No tools or commentary.',
                   // A restated hypothesis outside the schema, such as one with a
                   // field it does not name, is sent back with the reason instead
                   // of failing the vote.
@@ -652,6 +688,8 @@ export async function verifyHypothesis(
                 singleSystem: single,
                 turnNotice: true,
                 phase: "verify-disclosed",
+                finalCorrection:
+                  'Host: return only one JSON object. Put the verdict inside "result", with "evidence_level" and an "evidence" array following the vote schema. Cite only evidence already gathered. No tools or commentary.',
                 // A vote outside the schema, such as one with a `note` beside
                 // its evidence, or a reclassification the rules do not permit,
                 // is sent back with the reason instead of failing the vote.

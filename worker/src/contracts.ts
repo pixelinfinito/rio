@@ -5,11 +5,6 @@ import type {
   GraphNode,
   Version,
 } from "./types";
-import {
-  changeTexts,
-  type ChangeTexts,
-  type SnapshotReader,
-} from "./snapshot";
 
 /**
  * Deterministic inventory of the public contracts a change touches, computed
@@ -97,8 +92,10 @@ export function exportsOf(
   content: string,
   reachable = true,
 ): Map<string, Declaration> {
-  const lines = content.split("\n"),
-    found = new Map<string, Declaration>();
+  const found = new Map<string, Declaration>();
+  const language = languageOf(path);
+  if (!language || (language === "rust" && !reachable)) return found;
+  const lines = content.split("\n");
   const add = (name: string, i: number, text = signature(lines, i)) => {
     if (!found.has(name)) found.set(name, { line: i + 1, text });
   };
@@ -108,7 +105,6 @@ export function exportsOf(
       .replace(/^type /, "")
       .split(" as ")
       .at(-1)!;
-  const language = languageOf(path);
   if (language === "typescript")
     lines.forEach((line, i) => {
       const declared =
@@ -425,26 +421,38 @@ interface Occurrence extends Declaration {
 function occurrences(path: string, content: string): Map<string, Occurrence> {
   const found = new Map<string, Occurrence>(),
     language = languageOf(path);
-  const lines = content.split("\n");
-  const lineAt = (offset: number) =>
-    content.slice(0, offset).split("\n").length;
+
   for (const p of PATTERNS) {
     if (p.languages && !(language && p.languages.includes(language))) {
       // SQL lives in .sql files as well as in source strings.
       if (!(p.kind === "table" && path.endsWith(".sql"))) continue;
     }
+    // Matches of a pattern arrive in order. Re-splitting the entire prefix
+    // for every match made a file with many declarations quadratic.
+    let start = 0,
+      line = 1,
+      cursor = 0,
+      end = -1;
     for (const m of content.matchAll(p.regex)) {
       const name = p.name(m as RegExpExecArray);
       const key = `${p.kind}\0${name}`;
-      const line = lineAt(m.index ?? 0);
       if (found.has(key)) continue;
+      for (; cursor < m.index; cursor++)
+        if (content.charCodeAt(cursor) === 10) {
+          start = cursor + 1;
+          line++;
+        }
+      if (end < start) {
+        end = content.indexOf("\n", m.index);
+        if (end < 0) end = content.length;
+      }
       const rule: ContractRule =
         p.kind === "table" && MIGRATION.test(path) ? "migration" : p.rule;
       found.set(key, {
         kind: p.kind,
         rule,
         line,
-        text: lines[line - 1].trim().slice(0, 300),
+        text: content.slice(start, end).trim().slice(0, 300),
       });
     }
   }
@@ -483,6 +491,7 @@ export function graphConsumers(
       n.path === path &&
       ((n as any).name === name || n.symbol_path.split(".").at(-1) === name),
   );
+  if (!targets.length) return { consumers: [], unresolved: [], found: false };
   const byId = new Map(graph.nodes.map((n) => [n.id, n] as const));
   const consumers: Consumer[] = [],
     unresolved: Consumer[] = [];
@@ -535,10 +544,26 @@ export interface InventoryInput {
 const MAX_ENTRIES = 100,
   MAX_CONSUMERS = 10;
 
-export async function inventory(
-  input: InventoryInput,
+// The first K of the union are among the first K of each batch. Keep
+// stable ordering for ties, including renames with the same producer path.
+export async function declarations(
+  input: Pick<InventoryInput, "changed" | "contents" | "read">,
+  entries: ContractEntry[] = [],
+  kinds?: Set<string>,
 ): Promise<ContractEntry[]> {
-  const entries: ContractEntry[] = [];
+  const trim = () => {
+    entries.sort(
+      (a, b) =>
+        a.path.localeCompare(b.path) ||
+        a.kind.localeCompare(b.kind) ||
+        a.name.localeCompare(b.name),
+    );
+    if (entries.length > MAX_ENTRIES) entries.length = MAX_ENTRIES;
+  };
+  const add = (entry: ContractEntry) => {
+    entries.push(entry);
+    if (entries.length === 2 * MAX_ENTRIES) trim();
+  };
   for (const file of input.changed) {
     const basePath = file.old_path ?? file.path;
     const base = input.contents.base[basePath] ?? null,
@@ -556,7 +581,7 @@ export async function inventory(
       const b = before.get(name),
         h = after.get(name);
       if (b && h && b.text === h.text) continue;
-      entries.push({
+      add({
         kind: "export",
         rule: "signature",
         name,
@@ -570,6 +595,9 @@ export async function inventory(
     }
     const oldOccurrences = base ? occurrences(basePath, base) : new Map(),
       newOccurrences = head ? occurrences(file.path, head) : new Map();
+    if (kinds)
+      for (const found of [oldOccurrences, newOccurrences])
+        for (const o of found.values()) if (o.rule !== "env") kinds.add(o.kind);
     for (const key of new Set([
       ...oldOccurrences.keys(),
       ...newOccurrences.keys(),
@@ -586,7 +614,7 @@ export async function inventory(
             ? "changed"
             : "added"
           : "changed";
-      entries.push({
+      add({
         kind: o.kind,
         rule: o.rule,
         name: key.split("\0")[1],
@@ -606,7 +634,7 @@ export async function inventory(
           h = newKeys.get(key);
         // A changed value is configuration, not a contract break; keys are the contract.
         if (b && h) continue;
-        entries.push({
+        add({
           kind: "config",
           rule: "config",
           name: key,
@@ -620,13 +648,21 @@ export async function inventory(
       }
     }
   }
-  entries.sort(
-    (a, b) =>
-      a.path.localeCompare(b.path) ||
-      a.kind.localeCompare(b.kind) ||
-      a.name.localeCompare(b.name),
-  );
-  const kept = entries.slice(0, MAX_ENTRIES);
+  trim();
+  return entries;
+}
+
+export async function inventory(
+  input: InventoryInput,
+): Promise<ContractEntry[]> {
+  return consumersOf(await declarations(input), input);
+}
+
+/** Resolve consumers only once and only for the final contracts inventory. */
+export async function consumersOf(
+  kept: ContractEntry[],
+  input: Pick<InventoryInput, "changed" | "graphs" | "hops" | "scan">,
+): Promise<ContractEntry[]> {
   // Graph consumers for exports; textual consumers when the graph has none.
   const textual: ContractEntry[] = [];
   for (const entry of kept) {
@@ -674,23 +710,27 @@ export async function inventory(
       }));
       // An export is consumed where an import or a same-language reference
       // names it; its pattern does not depend on the file, so it is built once.
-      const patterns = needles.map(({ entry, needle }) => ({
-        entry,
-        needle,
-        word:
-          entry.kind === "export"
-            ? new RegExp(
-                `(?<![\\w$])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
-              )
-            : null,
-      }));
+      const patterns = needles
+        .filter(({ needle }) => needle.length >= 3)
+        .map(({ entry, needle }) => ({
+          entry,
+          needle,
+          word:
+            entry.kind === "export"
+              ? new RegExp(
+                  `(?<![\\w$])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w$])`,
+                )
+              : null,
+        }));
+      if (!patterns.length) continue;
+      let pending = patterns.length;
       for await (const [path, content] of input.scan(version)) {
         // A file is split into lines for the first name it holds: most files
         // of a large tree hold none, and a line cannot hold a name its file
         // does not.
         let lines: string[] | undefined;
         for (const { entry, needle, word } of patterns) {
-          if (path === entry.path || needle.length < 3) continue;
+          if (path === entry.path) continue;
           if (entry.consumers[version].length >= MAX_CONSUMERS) continue;
           if (!content.includes(needle)) continue;
           lines ??= content.split("\n");
@@ -701,7 +741,7 @@ export async function inventory(
                 (sameLanguage || /\b(?:import|from|use|require)\b/.test(l))
               : l.includes(needle),
           );
-          if (index >= 0)
+          if (index >= 0) {
             entry.consumers[version].push({
               path,
               symbol_path: "",
@@ -709,7 +749,10 @@ export async function inventory(
               hop: 1,
               via: "text",
             });
+            if (entry.consumers[version].length === MAX_CONSUMERS) pending--;
+          }
         }
+        if (!pending) break;
       }
     }
   }
@@ -897,23 +940,25 @@ export interface TaintHit {
   line: number;
   text: string;
 }
+export const HITS_PER_NAME = 12;
 /** Lines of the changed files where the named sources and sinks occur, both versions. */
 export function taintMap(
   names: Iterable<string>,
   changed: ChangedFile[],
   contents: ChangedContents,
-  perName = 12,
+  perName = HITS_PER_NAME,
 ): TaintHit[] {
   const hits: TaintHit[] = [];
   for (const name of [...new Set(names)].sort()) {
     const pattern = TRACE_PATTERNS[name];
     if (!pattern) throw new Error(`unknown trace name ${name}`);
     let count = 0;
-    for (const file of changed)
+    files: for (const file of changed)
       for (const [version, path] of [
         ["base", file.old_path ?? file.path],
         ["head", file.path],
       ] as const) {
+        if (count >= perName) break files;
         if (name === "dependency_manifest") {
           if (
             DEPENDENCY_MANIFEST.test(path) &&
@@ -927,8 +972,14 @@ export function taintMap(
         }
         const content = contents[version][path];
         if (!content || !languageOf(path)) continue;
-        content.split("\n").forEach((text, i) => {
-          if (count < perName && pattern.test(text)) {
+        for (
+          let start = 0, i = 0;
+          start < content.length && count < perName;
+          i++
+        ) {
+          const end = content.indexOf("\n", start);
+          const text = content.slice(start, end < 0 ? undefined : end);
+          if (pattern.test(text)) {
             hits.push({
               name,
               path,
@@ -938,20 +989,10 @@ export function taintMap(
             });
             count++;
           }
-        });
+          if (end < 0) break;
+          start = end + 1;
+        }
       }
   }
   return hits;
-}
-
-/**
- * Changed-file contents for the inventory, read once per version, in batches
- * and within the change text budget; `omitted` counts what the budget left out.
- */
-export async function changedContents(
-  changed: ChangedFile[],
-  snapshot: SnapshotReader,
-  budget?: number,
-): Promise<ChangeTexts> {
-  return changeTexts(snapshot, changed, budget);
 }

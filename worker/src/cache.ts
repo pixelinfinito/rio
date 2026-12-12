@@ -1,4 +1,6 @@
 import type { ChangedFile, Env, Graph, Guidance, Hypothesis } from "./types";
+import { fitsLineBudget } from "./lineage";
+import { scrub } from "./redaction";
 import { canonical, hash } from "./validation";
 
 // Agent result cache (openspec rio-v0-3-core, agent-result-cache). An entry
@@ -32,6 +34,27 @@ export function diffHunks(
 ): Hunk[] {
   const a = lines(before),
     b = lines(after);
+  return diffRanges(a, b).map(({ base, head }) => ({
+    path,
+    old_path,
+    base,
+    head,
+    text: [
+      ...a
+        .slice(base.start - 1, base.start - 1 + base.count)
+        .map((l) => `-${l.trimEnd()}`),
+      ...b
+        .slice(head.start - 1, head.start - 1 + head.count)
+        .map((l) => `+${l.trimEnd()}`),
+    ].join("\n"),
+  }));
+}
+
+/** Prompt rendering needs only line ranges; keep the text in the caller's arrays. */
+export function diffRanges(
+  a: string[],
+  b: string[],
+): Pick<Hunk, "base" | "head">[] {
   let prefix = 0;
   while (prefix < a.length && prefix < b.length && a[prefix] === b[prefix])
     prefix++;
@@ -42,43 +65,59 @@ export function diffHunks(
     a[a.length - 1 - suffix] === b[b.length - 1 - suffix]
   )
     suffix++;
+  const removed = a.length - prefix - suffix,
+    added = b.length - prefix - suffix;
+  if (!removed && !added) return [];
+  if (!removed || !added || removed * added > 4_000_000)
+    return [
+      {
+        base: { start: prefix + 1, count: removed },
+        head: { start: prefix + 1, count: added },
+      },
+    ];
   const x = a.slice(prefix, a.length - suffix),
     y = b.slice(prefix, b.length - suffix);
   // Matched pairs by LCS on the differing middle; large middles are one hunk.
   const pairs: [number, number][] = [];
-  if (x.length && y.length && x.length * y.length <= 4_000_000) {
-    const table = Array.from(
-      { length: x.length + 1 },
-      () => new Uint32Array(y.length + 1),
-    );
-    for (let i = x.length - 1; i >= 0; i--)
-      for (let j = y.length - 1; j >= 0; j--)
-        table[i][j] =
-          x[i] === y[j]
-            ? table[i + 1][j + 1] + 1
-            : Math.max(table[i + 1][j], table[i][j + 1]);
-    for (let i = 0, j = 0; i < x.length && j < y.length;)
-      if (x[i] === y[j]) pairs.push([i++, j++]);
-      else if (table[i + 1][j] >= table[i][j + 1]) i++;
-      else j++;
+  // One bit per unequal pair is enough to retrace the same LCS, including
+  // the deletion-first tie break. Keep only the shorter row of scores.
+  // 4M cells used to need 16 MiB plus one array per removed line.
+  const down = new Uint8Array(Math.ceil((x.length * y.length) / 8));
+  const transpose = y.length > x.length;
+  const rows = transpose ? y : x,
+    cols = transpose ? x : y;
+  const scores = new Uint32Array(cols.length + 1);
+  for (let r = rows.length - 1; r >= 0; r--) {
+    let diagonal = 0;
+    for (let c = cols.length - 1; c >= 0; c--) {
+      const below = scores[c],
+        right = scores[c + 1];
+      if (rows[r] === cols[c]) scores[c] = diagonal + 1;
+      else {
+        scores[c] = Math.max(below, right);
+        if (transpose ? right >= below : below >= right) {
+          const bit = transpose ? c * y.length + r : r * y.length + c;
+          down[bit >> 3] |= 1 << (bit & 7);
+        }
+      }
+      diagonal = below;
+    }
+  }
+  for (let i = 0, j = 0; i < x.length && j < y.length;) {
+    const bit = i * y.length + j;
+    if (x[i] === y[j]) pairs.push([i++, j++]);
+    else if (down[bit >> 3] & (1 << (bit & 7))) i++;
+    else j++;
   }
   pairs.push([x.length, y.length]);
-  const hunks: Hunk[] = [];
+  const hunks: Pick<Hunk, "base" | "head">[] = [];
   let i = 0,
     j = 0;
   for (const [pi, pj] of pairs) {
     if (pi > i || pj > j) {
-      const removed = x.slice(i, pi),
-        added = y.slice(j, pj);
       hunks.push({
-        path,
-        old_path,
-        base: { start: prefix + i + 1, count: removed.length },
-        head: { start: prefix + j + 1, count: added.length },
-        text: [
-          ...removed.map((l) => `-${l.trimEnd()}`),
-          ...added.map((l) => `+${l.trimEnd()}`),
-        ].join("\n"),
+        base: { start: prefix + i + 1, count: pi - i },
+        head: { start: prefix + j + 1, count: pj - j },
       });
     }
     i = pi + 1;
@@ -87,8 +126,9 @@ export function diffHunks(
   return hunks;
 }
 
-export function hunkHash(h: Hunk): string {
-  return hash(`${h.path}\0${h.text}`);
+export function hunkHash(h: Hunk & { hunk_hash?: string }): string {
+  // A replay can still supply an earlier step's full (scrubbed) text.
+  return h.hunk_hash ?? hash(`${h.path}\0${h.text}`);
 }
 
 const overlaps = (
@@ -206,7 +246,10 @@ export class ContextMemo {
   ): Promise<string> {
     const key = `${version}\0${node.id}`;
     if (!this.parts.has(key)) {
-      const text = lines(await read(version, node.path));
+      const source = await read(version, node.path);
+      if (!fitsLineBudget(source, null))
+        throw new Error("cache context exceeds line budget");
+      const text = lines(source);
       // Positions are part of the key: a moved symbol must not replay
       // hypotheses at its old lines.
       for (const n of this.nodes(graph, node.path))
@@ -398,8 +441,7 @@ export async function lookup(
     if (!object) continue;
     const body = await object.json<CachePack | CacheEntry>();
     for (const index of indexes) {
-      const entry =
-        "pack" in body ? body.entries[member(keys[index])] : body;
+      const entry = "pack" in body ? body.entries[member(keys[index])] : body;
       if (!entry) continue;
       hits[index] = entry;
       touched.push(keys[index]);
@@ -630,22 +672,28 @@ export async function store(
   );
 }
 
-/** Every changed hunk of the reviewed change, in path order. */
+/** Hash each file before reading the next. Only the digest and coordinates
+ * cross the step boundary. Formerly Store.put scrubbed the hunk before the
+ * lookup step hashed it, so do that here to keep existing cache keys valid. */
 export async function changeHunks(
   changed: ChangedFile[],
   read: (version: "base" | "head", path: string) => Promise<string | null>,
-): Promise<Hunk[]> {
-  const hunks: Hunk[] = [];
+): Promise<(Hunk & { hunk_hash: string })[]> {
+  const hunks: (Hunk & { hunk_hash: string })[] = [];
+  let bytes = 2;
   for (const f of [...changed].sort((a, b) => a.path.localeCompare(b.path))) {
     const old_path = f.old_path ?? f.path;
-    hunks.push(
-      ...diffHunks(
-        f.path,
-        old_path,
-        await read("base", old_path),
-        await read("head", f.path),
-      ),
-    );
+    const before = await read("base", old_path);
+    const after = await read("head", f.path);
+    if (!fitsLineBudget(before, after))
+      throw new Error("cache diff exceeds line budget");
+    for (const hunk of diffHunks(f.path, old_path, before, after)) {
+      const compact = { ...hunk, text: "", hunk_hash: hunkHash(scrub(hunk)) };
+      bytes += encoder.encode(JSON.stringify(compact)).length + 1;
+      // Returning a partial list could turn a miss into a false all-hit.
+      if (bytes > PACK_BYTES) throw new Error("cache hunk index too large");
+      hunks.push(compact);
+    }
   }
   return hunks;
 }

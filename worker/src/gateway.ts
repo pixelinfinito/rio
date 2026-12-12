@@ -486,6 +486,26 @@ export function checkProfileModels(env: Env, profile: Profile) {
     }
   }
 }
+// The requested token limit does not bound an HTTP envelope (metadata,
+// reasoning or an invalid response). Check the actual decoded stream before
+// parsing, even when there is no Content-Length.
+async function providerJson(response: Response, limit = 2 * 1024 * 1024) {
+  const decoder = new TextDecoder();
+  let text = "",
+    bytes = 0;
+  if (response.body)
+    for await (const chunk of response.body) {
+      bytes += chunk.byteLength;
+      invariant(bytes <= limit, "provider response too large");
+      text += decoder.decode(chunk, { stream: true });
+    }
+  try {
+    return JSON.parse(text + decoder.decode());
+  } catch {
+    throw new Error("provider returned invalid JSON");
+  }
+}
+
 export class ProviderGateway implements Gateway {
   constructor(
     readonly env: Env,
@@ -551,7 +571,9 @@ export class ProviderGateway implements Gateway {
         response.ok,
         `provider failed (${response.status}${response.status === 400 ? await errorCode(response) : ""})${response.status === 429 ? retryAfterOf(response.headers) : ""}`,
       );
-      const result: any = await response.json();
+      // A gateway can close a 200 response mid-document. Keep its unknown
+      // charge reserved; only a separately budgeted call may retry it.
+      const result = await providerJson(response);
       const content = anthropic
         ? result.content
             ?.filter((b: any) => b.type === "text")
@@ -631,7 +653,7 @@ export interface Ledger {
  */
 async function errorCode(response: Response): Promise<string> {
   try {
-    const error = ((await response.json()) as any)?.error;
+    const error = (await providerJson(response, 64 * 1024))?.error;
     const valid = (value: unknown) =>
       typeof value === "string" && /^[a-z0-9_.-]{1,64}$/i.test(value);
     if (valid(error?.code)) return ` ${error.code}`;
@@ -1124,6 +1146,8 @@ export async function converse(options: {
   ) => any;
   /** The expected result, named in the repair request for a result `validateResult` refused. */
   resultShape?: string;
+  /** A verifier's last, tool-free correction after repeated malformed replies. */
+  finalCorrection?: string;
   call?: (
     id: string,
     action: () => Promise<ModelResponse>,
@@ -1174,6 +1198,7 @@ export async function converse(options: {
   const system = o.system ?? systemPrompt(o.phase, o.singleSystem);
   // A compaction checkpoint is recorded with the next model call.
   let checkpoint: { turn: number; elided: number } | undefined;
+  let correcting = false;
   let repairs = 0,
     consecutiveRepairs = 0,
     toolTurns = 0;
@@ -1291,7 +1316,9 @@ export async function converse(options: {
         const msg = error instanceof Error ? error.message : "";
         if (
           !o.retryCall ||
-          !/timeout|provider failed \((400|5\d\d)/.test(msg) ||
+          !/timeout|provider returned invalid JSON|provider failed \((400|5\d\d)/.test(
+            msg,
+          ) ||
           /cyber_policy|model_not_found|unknown_model|invalid_model|permission_error/i.test(
             msg,
           )
@@ -1340,8 +1367,29 @@ export async function converse(options: {
     // protocol. The host asks once more for the JSON document; the raw output
     // stays in the audit and is never interpreted as tool calls or evidence.
     const repair = (error: unknown, resultSchema = false) => {
-      // A deliberate one-time request is not a correction: it is sent however
-      // many corrections came before, and does not count as one.
+      if (correcting) throw error;
+      // Repeating raw malformed replies encourages the same broken syntax.
+      // Keep all evidence and prior tool turns, but remove the unsuccessful
+      // correction pairs from the conversation (they remain in the audit).
+      if (
+        o.finalCorrection &&
+        consecutiveRepairs === MAX_CONSECUTIVE_REPAIRS &&
+        turn + 1 < maxTurns &&
+        error instanceof Error &&
+        /^malformed (model|tool) output$/.test(error.message)
+      ) {
+        correcting = true;
+        o.messages.splice(-2 * consecutiveRepairs);
+        o.messages.push(
+          {
+            role: "assistant",
+            content: "I will return only the requested JSON result.",
+          },
+          { role: "user", content: o.finalCorrection },
+        );
+        return;
+      }
+      // A deliberate one-time request does not count as a correction.
       const deliberate = error instanceof Refused && error.once;
       if (
         !deliberate &&
@@ -1382,6 +1430,13 @@ export async function converse(options: {
     // A reply must be an object with a result, or a non-empty list of named tools.
     const document =
       parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+    if (
+      correcting &&
+      (!document ||
+        Object.hasOwn(parsed, "tools") ||
+        !Object.hasOwn(parsed, "result"))
+    )
+      throw new Error("malformed tool output");
     if (
       !document ||
       (!Object.hasOwn(parsed, "result") &&
@@ -1514,7 +1569,8 @@ export function systemPrompt(phase: string, single = false): PromptPart[] {
       layer: "system",
       cache: true,
       text: `${SYSTEM} ${
-        phase === "verify-disclosed" && !single
+        (phase === "verify-disclosed" || phase === "verify-disclosed-wrap") &&
+        !single
           ? `Verification result schema: ${JSON.stringify(voteSchema)}`
           : `Generator and blind results are arrays (empty is valid) unless the request names a result object; item schema: ${JSON.stringify(hypothesisSchema)}`
       }`,

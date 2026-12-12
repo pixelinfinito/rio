@@ -2242,3 +2242,85 @@ describe("tiered blind_mode, VerifierBreaker, and file_citation", () => {
     );
   });
 });
+
+describe("a verifier stuck on malformed replies", () => {
+  it.each(["blind", "disclosed", "tools", "invalid", "cancelled"])(
+    "makes one charged, result-only correction (%s)",
+    async (kind) => {
+      const ledger = new MemoryLedger();
+      const calls: string[] = [];
+      const prompts: string[] = [];
+      const saved: Vote[] = [];
+      const verdict = { evidence_level: "plausible", evidence: [] };
+      const { votes } = await verifyHypothesis({
+        profile: {
+          ...profile,
+          verify: {
+            voters: 1,
+            quorum: 1,
+            blind_mode: kind === "blind" ? "full" : "off",
+          },
+        },
+        hypothesis,
+        snapshot,
+        intent: "",
+        guidance: [],
+        context: { snapshot, head: graphs.head, executions: {}, guidance: [] },
+        ledger,
+        tools: () => new Tools(snapshot, graphs, undefined),
+        verifyTokens: 100000,
+        save: async (v) => {
+          saved.push(structuredClone(v));
+        },
+        cancelled: async () => kind === "cancelled" && prompts.length === 3,
+        call: async (id, action) => {
+          calls.push(id);
+          return action();
+        },
+        gateway: {
+          async complete(req) {
+            prompts.push(JSON.stringify(req.messages));
+            const content =
+              calls.length <= 3
+                ? kind === "blind"
+                  ? "BROKEN prose"
+                  : JSON.stringify(verdict)
+                : kind === "tools"
+                  ? '{"tools":[{"name":"run"}]}'
+                  : kind === "invalid"
+                    ? '{"result":{"evidence_level":"wrong"}}'
+                    : JSON.stringify({
+                        result:
+                          kind === "blind" && calls.length === 4 ? [] : verdict,
+                      });
+            return {
+              content,
+              input_tokens: 10,
+              output_tokens: 10,
+              cost_usd: 0,
+            };
+          },
+        },
+      });
+      expect(calls).toHaveLength(
+        kind === "blind" ? 5 : kind === "cancelled" ? 3 : 4,
+      );
+      expect(new Set(calls).size).toBe(calls.length);
+      expect(ledger.used).toBe(calls.length * 20);
+      if (kind === "cancelled") {
+        expect(votes[0].status).toBe("cancelled");
+        return;
+      }
+      expect(prompts[3]).toContain("No tools or commentary");
+      expect(prompts[3]).not.toContain("BROKEN");
+      if (kind === "blind") {
+        expect(prompts[3]).not.toContain("Verify this hypothesis.");
+        expect(prompts[4]).toContain("Verify this hypothesis.");
+        expect(saved[0].answer).toBeUndefined();
+      }
+      expect(votes[0].status).toBe(
+        ["tools", "invalid"].includes(kind) ? "malformed" : "completed",
+      );
+    },
+  );
+});

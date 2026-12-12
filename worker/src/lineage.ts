@@ -248,12 +248,20 @@ export function relocate(
  * 128 MiB. Past this a file is changed without a count of its lines.
  */
 export const COUNTED_LINES = 250_000;
-function lineCount(text: string | undefined) {
-  if (text === undefined) return 0;
+function lineCount(text: string | undefined | null) {
+  if (text == null) return 0;
   let lines = 1;
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1))
-    lines++;
+    if (++lines > COUNTED_LINES) break;
   return lines;
+}
+
+/** Test the pair before allocating arrays of individual lines. */
+export function fitsLineBudget(
+  before: string | undefined | null,
+  after: string | undefined | null,
+) {
+  return lineCount(before) + lineCount(after) <= COUNTED_LINES;
 }
 
 /** Files whose content or mode differs between two heads, for diff-only rounds. */
@@ -265,7 +273,7 @@ export function incrementalChanges(before: Tree, after: Tree): ChangedFile[] {
     const a = before[path],
       b = after[path];
     if (a?.content === b?.content && a?.mode === b?.mode) continue;
-    if (lineCount(a?.content) + lineCount(b?.content) > COUNTED_LINES) {
+    if (!fitsLineBudget(a?.content, b?.content)) {
       changed.push({ path });
       continue;
     }

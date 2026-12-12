@@ -2188,3 +2188,71 @@ it("retryCall 'once' caps 5xx recovery to one retry and skips retry when cancell
   ).rejects.toThrow("cancelled");
   expect(reserves).toBe(1);
 });
+
+it("retries a truncated provider JSON envelope as a new reservation without releasing unknown usage", async () => {
+  const ids: string[] = [],
+    settled: string[] = [];
+  let attempts = 0;
+  const gateway = new ProviderGateway(
+    { OPENAI_API_KEY: "key" } as Env,
+    async () => {
+      if (!attempts++) return new Response('{"choices":[');
+      return Response.json({
+        choices: [{ message: { content: '{"result":[]}' } }],
+        usage: { prompt_tokens: 20, completion_tokens: 10 },
+      });
+    },
+  );
+  const result = await converse({
+    gateway,
+    model: "openai/test",
+    phase: "verify-blind",
+    actor: "voter",
+    messages: [{ role: "user", content: "independent review" }],
+    ledger: {
+      remaining: async () => 100000,
+      reserve: async () => String(ids.length),
+      settle: async (id) => {
+        settled.push(id);
+      },
+    },
+    allowance: { remaining: 100000 },
+    retryCall: "once",
+    call: async (id, action) => {
+      ids.push(id);
+      return action();
+    },
+    dispatch: async () => {},
+  });
+  expect(result).toEqual([]);
+  expect(ids).toEqual(["voter-verify-blind-0", "voter-verify-blind-0-again"]);
+  expect(settled).toEqual(["2"]);
+});
+
+it("stops reading an oversized provider body before parsing or retrying it", async () => {
+  const cancel = vi.fn();
+  let chunks = 0;
+  const transport = vi.fn(async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          // A regressed reader must fail the test without exhausting the host.
+          if (chunks === 16) return controller.close();
+          chunks++;
+          controller.enqueue(new Uint8Array(256 * 1024));
+        },
+        cancel,
+      }),
+    ),
+  );
+  const gateway = new ProviderGateway(
+    { OPENAI_API_KEY: "key" } as Env,
+    transport,
+  );
+  await expect(gateway.complete(request)).rejects.toThrow(
+    "provider response too large",
+  );
+  expect(chunks).toBeLessThanOrEqual(10);
+  expect(cancel).toHaveBeenCalledOnce();
+  expect(transport).toHaveBeenCalledOnce();
+});

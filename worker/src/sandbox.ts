@@ -8,7 +8,12 @@ import {
   validateResult,
   wallLimit,
 } from "./jobs";
-import { type Transfer, jobInput, snapshotFor, transferMs } from "./archive";
+import {
+  type Transfer,
+  snapshotInput,
+  snapshotFor,
+  transferMs,
+} from "./archive";
 import { SandboxQa } from "./qa-sandbox";
 /** A job stopped at its deadline: a result, so the queue never redelivers it. */
 export function timedOut(
@@ -51,6 +56,12 @@ const WARM_CONTAINER_TTL_S = 1800;
 const MAX_CONCURRENT_RUNS = 2;
 const MAX_CONCURRENT_SEARCHES = 4;
 const SEARCH_WALL_MS = 30000;
+
+class HydrationTimeout extends Error {
+  constructor(readonly timing: ExecutionResult["timing"]) {
+    super("hydrate transfer deadline exceeded");
+  }
+}
 
 export interface WarmSearchRequest {
   review_id: string;
@@ -105,6 +116,9 @@ export class SandboxRunner {
   private running?: Promise<ExecutionResult>;
   private hydrated = new Set<string>();
   private hydrating = new Map<string, Promise<number>>();
+  // Optional searches may try again after an idle interval. A run may
+  // always initiate a fresh transfer, and searches can join it immediately.
+  private searchRetryAt = new Map<string, number>();
   private activeExecs = 0;
   private slotQueue: (() => void)[] = [];
   private activeSearches = 0;
@@ -127,7 +141,7 @@ export class SandboxRunner {
     return { stopped: true };
   }
   async onIdleAlarm() {
-    if (this.activeExecs > 0 || this.activeSearches > 0) return;
+    if (this.warmHalts.size) return;
     this.hydrated.clear();
     this.hydrating.clear();
     if (this.ctx.container?.running) await this.ctx.container.destroy();
@@ -181,7 +195,6 @@ export class SandboxRunner {
     const container = this.ctx.container!;
     if (!container.running) {
       this.hydrated.clear();
-      this.hydrating.clear();
       container.start({
         enableInternet: false,
         entrypoint: ["/bin/sleep", String(WARM_CONTAINER_TTL_S)],
@@ -192,59 +205,87 @@ export class SandboxRunner {
     job: Execution,
     abort: AbortController,
     measured: Transfer,
-    treeSizes: Record<Version, { bytes: number }>,
   ): Promise<number> {
-    const versionKey = `${job.snapshot_id}:${job.version}`;
-    if (this.hydrated.has(versionKey)) return Promise.resolve(0);
-    let pending = this.hydrating.get(versionKey);
-    if (!pending) {
-      const container = this.ctx.container!;
-      pending = (async () => {
-        this.ensureWarmContainer();
-        const transfer = transferMs(treeSizes as any, [job.version]);
-        const hydrateAbort = new AbortController();
-        const onParentAbort = () => hydrateAbort.abort();
-        abort.signal.addEventListener("abort", onParentAbort, { once: true });
-        const timer = setTimeout(() => hydrateAbort.abort(), transfer);
-        try {
-          const proc = await container.exec(
-            ["/usr/bin/python3", "/opt/rio/execute.py", "hydrate"],
-            {
-              stdin: "pipe",
-              stdout: "pipe",
-              stderr: "pipe",
-              signal: hydrateAbort.signal,
-              user: "10001",
-            },
-          );
-          const hydrateJob: Execution = { ...job, needs: [job.version] };
-          const stream = await jobInput(this.env, hydrateJob, {
-            shared: false,
-            measured,
-          });
-          const piped = stream
-            .pipeTo(proc.stdin!, { signal: hydrateAbort.signal })
-            .catch((e: unknown) => e);
-          const [output, pipeErr] = await Promise.all([proc.output(), piped]);
-          if (hydrateAbort.signal.aborted && !this.stopped)
-            throw new Error("hydrate transfer deadline exceeded");
-          if (output.exitCode !== 0)
-            throw new Error(
-              `sandbox hydrate failed: ${new TextDecoder().decode(output.stderr).slice(0, 500)}`,
-            );
-          if (pipeErr instanceof Error) throw pipeErr;
-          const res = JSON.parse(new TextDecoder().decode(output.stdout));
-          this.hydrated.add(versionKey);
-          return Number(res.extract_ms ?? 0);
-        } finally {
-          clearTimeout(timer);
-          abort.signal.removeEventListener("abort", onParentAbort);
-          this.hydrating.delete(versionKey);
-        }
-      })();
-      this.hydrating.set(versionKey, pending);
+    const key = `${job.snapshot_id}:${job.version}`;
+    if (this.ctx.container!.running && this.hydrated.has(key))
+      return Promise.resolve(0);
+    // Join before consulting D1 or R2. Many voters can ask the same cold
+    // container for different searches during a single archive transfer.
+    const pending = this.hydrating.get(key);
+    if (pending) return pending;
+    const transfer = this.hydrate(job, abort, measured, key).finally(() => {
+      this.hydrating.delete(key);
+    });
+    this.hydrating.set(key, transfer);
+    return transfer;
+  }
+
+  private async hydrate(
+    job: Execution,
+    abort: AbortController,
+    measured: Transfer,
+    key: string,
+  ): Promise<number> {
+    const snapshot = await snapshotFor(this.env, job);
+    if (this.stopped || abort.signal.aborted) throw new Error("stopped");
+    this.ensureWarmContainer();
+    const started = Date.now();
+    const controller = new AbortController();
+    const onParentAbort = () => controller.abort();
+    abort.signal.addEventListener("abort", onParentAbort, { once: true });
+    const timer = setTimeout(
+      () => controller.abort(),
+      transferMs(snapshot.index.trees, [job.version]),
+    );
+    try {
+      const proc = await this.ctx.container!.exec(
+        ["/usr/bin/python3", "/opt/rio/execute.py", "hydrate"],
+        {
+          stdin: "pipe",
+          stdout: "pipe",
+          stderr: "pipe",
+          signal: controller.signal,
+          user: "10001",
+        },
+      );
+      const stream = await snapshotInput(
+        snapshot,
+        { ...job, needs: [job.version] },
+        { measured },
+      );
+      const piped = stream
+        .pipeTo(proc.stdin!, { signal: controller.signal })
+        .catch((e: unknown) => e);
+      const [output, pipeErr] = await Promise.all([proc.output(), piped]);
+      controller.signal.throwIfAborted();
+      if (output.exitCode !== 0)
+        throw new Error(
+          `sandbox hydrate failed: ${new TextDecoder().decode(output.stderr).slice(0, 500)}`,
+        );
+      if (pipeErr instanceof Error) throw pipeErr;
+      const res = JSON.parse(new TextDecoder().decode(output.stdout));
+      this.hydrated.add(key);
+      this.searchRetryAt.delete(key);
+      return Number(res.extract_ms ?? 0);
+    } catch (error) {
+      if (!controller.signal.aborted || this.stopped) throw error;
+      this.searchRetryAt.set(key, Date.now() + WARM_IDLE_MS);
+      // Every waiter gets the transfer's timing, even one that joined late.
+      const timing = {
+        transfer_ms: Date.now() - started,
+        archive_bytes: measured.bytes,
+        storage_ms: measured.storage_ms,
+      };
+      console.warn("sandbox hydration timed out", {
+        review_id: job.review_id,
+        version: job.version,
+        ...timing,
+      });
+      throw new HydrationTimeout(timing);
+    } finally {
+      clearTimeout(timer);
+      abort.signal.removeEventListener("abort", onParentAbort);
     }
-    return pending;
   }
   /**
    * Fast literal search inside the review's warm container (ripgrep over the
@@ -333,47 +374,47 @@ export class SandboxRunner {
       }
     };
     const versionKey = `${req.snapshot_id}:${req.version}`;
+    const hydrate = () =>
+      unlessStopped(
+        this.ensureWarmHydrated(syntheticJob, abort, {
+          bytes: 0,
+          storage_ms: 0,
+        }),
+      );
     let releaseSlot: (() => void) | undefined;
     try {
       await this.ctx.storage?.deleteAlarm?.().catch(() => {});
-      if (!this.hydrated.has(versionKey)) {
-        const snap = await unlessStopped(snapshotFor(this.env, syntheticJob));
-        if (this.stopped) return { outcome: "stopped" };
-        await unlessStopped(
-          this.ensureWarmHydrated(
-            syntheticJob,
-            abort,
-            { bytes: 0, storage_ms: 0 },
-            snap.index.trees,
-          ),
-        );
+      if (this.stopped) return { outcome: "stopped" };
+      if (!container.running || !this.hydrated.has(versionKey)) {
+        // An optional search must not start a competing transfer of the
+        // other version, or repeat a timeout on every tool turn. The caller
+        // can search a narrow scope locally and refuses an unbounded scan.
+        if (
+          !this.hydrating.has(versionKey) &&
+          (this.hydrating.size ||
+            Date.now() < (this.searchRetryAt.get(versionKey) ?? 0))
+        )
+          return { outcome: "unavailable" };
+        await hydrate();
       }
       releaseSlot = await unlessStopped(this.acquireSearchSlot());
       if (this.stopped) return { outcome: "stopped" };
       let result = await unlessStopped(execSearchOnce());
       if (result?.outcome === "cache_miss") {
         this.hydrated.delete(versionKey);
-        const snap = await unlessStopped(snapshotFor(this.env, syntheticJob));
-        await unlessStopped(
-          this.ensureWarmHydrated(
-            syntheticJob,
-            abort,
-            { bytes: 0, storage_ms: 0 },
-            snap.index.trees,
-          ),
-        );
+        await hydrate();
         result = await unlessStopped(execSearchOnce());
       }
       return result;
+    } catch (error) {
+      if (this.stopped) return { outcome: "stopped" };
+      if (error instanceof HydrationTimeout)
+        return { outcome: "unavailable", reason: "transfer_timeout" };
+      throw error;
     } finally {
       this.warmHalts.delete(onHalt);
       releaseSlot?.();
-      if (
-        !this.stopped &&
-        this.activeExecs === 0 &&
-        this.activeSearches === 0 &&
-        container.running
-      )
+      if (!this.stopped && !this.warmHalts.size && container.running)
         await this.ctx.storage
           ?.setAlarm?.(Date.now() + WARM_IDLE_MS)
           .catch(() => {});
@@ -408,11 +449,9 @@ export class SandboxRunner {
     };
 
     const versionKey = `${job.snapshot_id}:${job.version}`;
-    const ensureHydrated = (
-      measured: Transfer,
-      treeSizes: Record<Version, { bytes: number }>,
-    ): Promise<number> =>
-      this.ensureWarmHydrated(job, abort, measured, treeSizes);
+    const measured: Transfer = { bytes: 0, storage_ms: 0 };
+    const hydrate = () =>
+      unlessStopped(this.ensureWarmHydrated(job, abort, measured));
 
     const execCachedOnce = async (): Promise<any> => {
       this.ensureWarmContainer();
@@ -474,40 +513,15 @@ export class SandboxRunner {
     let releaseSlot: (() => void) | undefined;
     try {
       await this.ctx.storage?.deleteAlarm?.().catch(() => {});
-      const snap = await unlessStopped(snapshotFor(this.env, job));
       if (await unlessStopped(this.withdrawn(job))) return stopped(job);
       if (this.stopped) return stopped(job);
-
-      const measured: Transfer = { bytes: 0, storage_ms: 0 };
-      const hydrateStarted = Date.now();
-      let extractMs = 0;
-      try {
-        extractMs = await unlessStopped(
-          ensureHydrated(measured, snap.index.trees),
-        );
-      } catch (error) {
-        if (this.stopped) return stopped(job);
-        if (
-          error instanceof Error &&
-          /hydrate transfer deadline exceeded/.test(error.message)
-        )
-          return timedOut(job, "transfer", {
-            transfer_ms: Date.now() - hydrateStarted,
-            archive_bytes: measured.bytes,
-            storage_ms: measured.storage_ms,
-          });
-        throw error;
-      }
-
+      let extractMs = await hydrate();
       releaseSlot = await unlessStopped(this.acquireSlot());
       if (this.stopped) return stopped(job);
       let result = await unlessStopped(execCachedOnce());
       if (result?.outcome === "cache_miss") {
         this.hydrated.delete(versionKey);
-        const m2: Transfer = { bytes: 0, storage_ms: 0 };
-        extractMs += await unlessStopped(ensureHydrated(m2, snap.index.trees));
-        measured.bytes += m2.bytes;
-        measured.storage_ms += m2.storage_ms;
+        extractMs += await hydrate();
         result = await unlessStopped(execCachedOnce());
       }
       if (this.stopped) return stopped(job);
@@ -521,16 +535,13 @@ export class SandboxRunner {
       return result;
     } catch (error) {
       if (this.stopped) return stopped(job);
+      if (error instanceof HydrationTimeout)
+        return timedOut(job, "transfer", error.timing);
       throw error;
     } finally {
       this.warmHalts.delete(onHalt);
       releaseSlot?.();
-      if (
-        !this.stopped &&
-        this.activeExecs === 0 &&
-        this.activeSearches === 0 &&
-        container.running
-      )
+      if (!this.stopped && !this.warmHalts.size && container.running)
         await this.ctx.storage
           ?.setAlarm?.(Date.now() + WARM_IDLE_MS)
           .catch(() => {});
@@ -601,10 +612,8 @@ export class SandboxRunner {
     });
     try {
       // The archive has its own deadline; the command's wall starts once it is in.
-      const transfer = transferMs(
-        (await unlessStopped(snapshotFor(this.env, job))).index.trees,
-        job.needs,
-      );
+      const snapshot = await unlessStopped(snapshotFor(this.env, job));
+      const transfer = transferMs(snapshot.index.trees, job.needs);
       if (await unlessStopped(this.withdrawn(job))) return stopped(job);
       if (container.running) await container.destroy();
       // A stop that arrived meanwhile found no container to destroy.
@@ -635,7 +644,7 @@ export class SandboxRunner {
       const process = await unlessStopped(starting);
       // Stream the header and tree archive; output is collected concurrently so
       // neither side can block on a full pipe.
-      const archive = jobInput(this.env, job, { shared: true, measured });
+      const archive = snapshotInput(snapshot, job, { shared: true, measured });
       const stream = await unlessStopped(archive).catch((error: unknown) => {
         // Left unread by a stop: cancelled once it exists, so it holds nothing.
         void archive.then((left) => left.cancel()).catch(() => {});

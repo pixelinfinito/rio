@@ -116,6 +116,48 @@ export async function readFile(
   return text;
 }
 /**
+ * Visit the requested 1-based inclusive lines in pieces, including the
+ * newlines between them. Decode to EOF even after the range to reject binary
+ * tails. The return value is the file's line count, including a final empty line.
+ */
+export async function visitFileRange(
+  snapshot: SnapshotReader,
+  path: string,
+  version: Version,
+  start: number,
+  end: number,
+  visit: (text: string) => void,
+): Promise<number> {
+  const entry = await readable(snapshot, path, version);
+  const tree = snapshot[version];
+  let line = 1;
+  const consume = (text: string) => {
+    let from = 0;
+    for (
+      let at = text.indexOf("\n");
+      at >= 0;
+      at = text.indexOf("\n", at + 1)
+    ) {
+      if (line === end) visit(text.slice(from, at));
+      if (line < start) from = at + 1;
+      line++;
+    }
+    if (line >= start && line <= end) visit(text.slice(from));
+  };
+  if (entry.size <= STREAM_READ_BYTES) {
+    const text = decodeText(await tree.read(entry));
+    invariant(text !== null, "binary file cannot be read as text");
+    consume(text);
+  } else {
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+    for await (const chunk of await tree.stream(entry))
+      consume(decoder.decode(chunk, { stream: true }));
+    consume(decoder.decode());
+  }
+  return line;
+}
+
+/**
  * Whether `needle` occurs in `bytes`. UTF-8 is self-synchronising, so a text
  * holds a pattern exactly when its bytes hold the pattern's: a search decodes
  * and splits only the files that can match, not every file of the tree.

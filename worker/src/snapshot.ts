@@ -224,6 +224,7 @@ export async function textOf(
 ): Promise<string | null> {
   const entry = await tree.stat(path);
   if (!entry || entry.mode === SYMLINK) return null;
+  invariant(entry.size <= LARGE, "snapshot text exceeds whole-file budget");
   return decodeText(await tree.read(entry));
 }
 /**
@@ -270,8 +271,86 @@ export interface ChangeTexts {
   omitted: { files: number; bytes: number };
 }
 /**
+ * Visit complete base/head pairs in change order. Read a manifest once for a
+ * typical change and use the bounded page cache for very long path lists.
+ * Unlike changeTexts, the consumer need not keep the whole change alive.
+ * A pair larger than a batch runs alone, up to LARGE per side. Never expose a
+ * skipped side as a deletion or addition.
+ */
+export async function visitChanges<
+  T extends { path: string; old_path?: string },
+>(
+  snapshot: SnapshotReader,
+  changed: T[],
+  visit: (
+    files: T[],
+    texts: Pick<ChangeTexts, "base" | "head">,
+  ) => Promise<void>,
+): Promise<ChangeTexts["omitted"]> {
+  const locate = async (version: Version) => {
+    const tree = snapshot[version];
+    if (changed.length > SWEEP_ENTRIES) return (path: string) => tree.stat(path);
+    const entries = await entriesOf(
+      tree,
+      changed.map((f) => (version === "base" ? f.old_path ?? f.path : f.path)),
+    );
+    return (path: string) => entries.get(path);
+  };
+  const base = await locate("base"),
+    head = await locate("head");
+  const omitted = { files: 0, bytes: 0 };
+  const regular = (entry?: Entry | null) =>
+    entry?.mode === SYMLINK ? undefined : entry;
+  const read = async (tree: TreeReader, entries: Entry[]) => {
+    const texts: Record<string, string | null> = Object.create(null);
+    const bytes = await tree.many(entries);
+    entries.forEach((entry, i) => {
+      invariant(bytes[i] !== null, "snapshot content missing");
+      texts[entry.path] = decodeText(bytes[i]!);
+    });
+    return texts;
+  };
+  let files: T[] = [],
+    before: Entry[] = [],
+    after: Entry[] = [],
+    size = 0;
+  const flush = async () => {
+    if (!files.length) return;
+    // Release the isolate to the other analysis between batches, before
+    // reading any consumers or dependency manifests.
+    await holding(async () =>
+      visit(files, {
+        base: await read(snapshot.base, before),
+        head: await read(snapshot.head, after),
+      }),
+    );
+    files = [];
+    before = [];
+    after = [];
+    size = 0;
+  };
+  for (const file of changed) {
+    const a = regular(await base(file.old_path ?? file.path));
+    const b = regular(await head(file.path));
+    const bytes = (a?.size ?? 0) + (b?.size ?? 0);
+    if ((a?.size ?? 0) > LARGE || (b?.size ?? 0) > LARGE) {
+      omitted.files++;
+      omitted.bytes += bytes;
+      continue;
+    }
+    if (size + bytes > BATCH_BYTES || files.length >= BATCH_ENTRIES)
+      await flush();
+    if (a) before.push(a);
+    if (b) after.push(b);
+    files.push(file);
+    size += bytes;
+  }
+  await flush();
+  return omitted;
+}
+/**
  * Both versions of a change's files as text, within a byte budget: the steps
- * that hold a whole change (triage, the contract inventory) run in a 128 MiB
+ * that hold a whole change (triage) run in a 128 MiB
  * isolate, and a change of 45 MiB of text ended one. Smaller files are read
  * first, so the budget leaves out the fewest; a file is read in both versions
  * or in neither, so an unread file never looks added or deleted. Records that
@@ -408,13 +487,15 @@ export function prefetched(
     if (start === undefined) return textOf(tree, path);
     const wanted: string[] = [];
     let size = 0;
-    for (let i = start; i < s.order.length; i++) {
+    for (let i = start; i < s.order.length && i - start < BATCH_ENTRIES; i++) {
       const entry = await tree.stat(s.order[i]);
       const bytes = entry && entry.mode !== SYMLINK ? entry.size : 0;
       if (i > start && size + bytes > window) break;
+      invariant(bytes <= LARGE, "snapshot text exceeds whole-file budget");
       size += bytes;
       wanted.push(s.order[i]);
     }
+    s.held.clear();
     s.held = await textsOf(tree, wanted);
     return s.held.get(path) ?? null;
   };

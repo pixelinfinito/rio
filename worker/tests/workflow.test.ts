@@ -1192,6 +1192,9 @@ it("counts no lines of a changed file with more than an isolate can hold as stri
     { path: "data/lines.csv" },
     { path: "src/a.ts", lines_changed: 2 },
   ]);
+  expect(await changedCode([{ path: paths[0] }], memory)).toEqual([
+    { path: "data/lines.csv", unshown: true },
+  ]);
 });
 
 it("names a changed file too large to hold in an agent's prompt, without reading it", async () => {
@@ -2570,3 +2573,11 @@ it("does not fail over a rio/agents agent without a fallback model", async () =>
     ),
   ).toBe(true);
 }, 60000);
+
+it("limits diff rendering without changing a prefix at a hunk or clipped line", () => {
+  const before = "unchanged\n" + "b\n".repeat(14) + "last";
+  const after = "one\n" + "b\n".repeat(14) + "x".repeat(800);
+  const text = renderDiff(before, after);
+  for (const budget of [0, 1, 16, 50, 120, 300, 800])
+    expect(renderDiff(before, after, budget)).toBe(text.slice(0, budget));
+});

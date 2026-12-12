@@ -99,7 +99,7 @@ export function applicability(name: string, context: ChangeContext) {
   };
 }
 
-const SINKS = new Set(
+export const SINKS = new Set(
   Object.values(embedded as Record<string, Catalog>).flatMap((c) =>
     c.items.flatMap((i) => i.trace.sinks),
   ),
@@ -110,6 +110,7 @@ export function changeContext(options: {
   frameworks: string[];
   node_kinds: Iterable<string>;
   sensitive_paths: string[];
+  taint?: TaintHit[];
 }): ChangeContext {
   const paths = options.changed.flatMap((f) =>
     f.old_path ? [f.path, f.old_path] : [f.path],
@@ -127,9 +128,9 @@ export function changeContext(options: {
     ),
     sinks: [
       ...new Set(
-        taintMap(SINKS, options.changed, options.contents, 1).map(
-          (h) => h.name,
-        ),
+        (options.taint ?? taintMap(SINKS, options.changed, options.contents, 1))
+          .filter((h) => SINKS.has(h.name))
+          .map((h) => h.name),
       ),
     ].sort(),
   };
@@ -145,6 +146,7 @@ export function traceInputs(
   changed: ChangedFile[],
   contents: ChangedContents,
   graphs: { base: Graph; head: Graph },
+  taint?: TaintHit[],
 ): {
   taint: TaintHit[];
   neighbours: {
@@ -157,6 +159,7 @@ export function traceInputs(
   const names = items.flatMap((i) => [...i.trace.sources, ...i.trace.sinks]);
   const neighbours = [];
   for (const version of ["base", "head"] as const) {
+    if (neighbours.length === 60) break;
     const graph = graphs[version];
     const label = new Map(
       graph.nodes.map((n) => [
@@ -177,8 +180,8 @@ export function traceInputs(
       const labelled = label.get(other);
       if (!labelled) return;
       const list = map.get(id);
-      if (list) list.push(labelled);
-      else map.set(id, [labelled]);
+      if (!list) map.set(id, [labelled]);
+      else if (list.length < 10) list.push(labelled);
     };
     for (const e of graph.edges) {
       if (e.kind === "defines") continue;
@@ -186,6 +189,7 @@ export function traceInputs(
       add(calleesOf, e.from, e.to);
     }
     for (const node of graph.nodes) {
+      if (neighbours.length === 60) break;
       if (
         !changedPaths.has(node.path) ||
         node.seed === false ||
@@ -204,7 +208,9 @@ export function traceInputs(
     }
   }
   return {
-    taint: taintMap(names, changed, contents),
+    taint: taint
+      ? taint.filter((h) => names.includes(h.name))
+      : taintMap(names, changed, contents),
     neighbours: neighbours.slice(0, 60),
   };
 }
