@@ -10,6 +10,7 @@ import { attachStatements } from "./lineage";
 import { Store } from "./storage";
 import { DEFAULT_TOKENS, reviewWall } from "./budget";
 import { checkProfileModels } from "./gateway";
+import { smallWarmReview } from "./warm-routing";
 import { promptSettings } from "./prompt-config";
 
 /**
@@ -122,7 +123,13 @@ export async function createReview(
   try {
     await env.REVIEWS.create({
       id,
-      params: { review_id: id, snapshot_key: snapshotRow.object_key },
+      params: {
+        review_id: id,
+        snapshot_key: snapshotRow.object_key,
+        ...(smallWarmReview(env, id, snapshot.index.trees)
+          ? { small_warm: true }
+          : {}),
+      },
     });
   } catch {
     await env.DB.prepare(

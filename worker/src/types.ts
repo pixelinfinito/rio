@@ -472,6 +472,8 @@ export interface Env {
   REVIEWS: Workflow;
   JOBS: Queue<QueueMessage>;
   SANDBOX: DurableObjectNamespace;
+  WARM_SANDBOX?: DurableObjectNamespace;
+  WARM_SANDBOX_PERCENT?: string;
   RIO_API_TOKEN: string;
   RUNNER_SECRET: string;
   RIO_VERSION: string;
@@ -515,6 +517,7 @@ export interface Env {
   AGENTS_FALLBACK_MODEL?: string;
 }
 export interface JobMessage {
+  small_warm?: true;
   type?: "job";
   review_id: string;
   job_id: string;

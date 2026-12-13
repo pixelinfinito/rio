@@ -1,9 +1,12 @@
+import { env as testEnv } from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   SandboxRunner,
+  WarmSession,
   WARM_IDLE_MS,
   type WarmSearchRequest,
 } from "../src/sandbox";
+import { smallWarmReview, smallWarmCommand } from "../src/warm-routing";
 import { MemorySnapshot, StoredSnapshot } from "../src/snapshot";
 import type { Execution, Env } from "../src/types";
 
@@ -46,6 +49,8 @@ function fixture() {
   const calls: string[] = [];
   const ready = Promise.withResolvers<void>();
   const container = {
+    images: { runner: "pinned-image" },
+    exitCode: 0,
     running: false,
     slow: true,
     miss: false,
@@ -70,7 +75,7 @@ function fixture() {
                   job_id: "job",
                   attempt: 1,
                   version: "head",
-                  exit_code: 0,
+                  exit_code: this.exitCode,
                   stdout: "",
                   stderr: "",
                   timed_out: false,
@@ -98,7 +103,16 @@ function fixture() {
     },
   };
   const runner = new SandboxRunner({ container } as any, env);
-  return { runner, container, ready: ready.promise, calls, open, first, warn };
+  return {
+    runner,
+    env,
+    container,
+    ready: ready.promise,
+    calls,
+    open,
+    first,
+    warn,
+  };
 }
 
 afterEach(() => {
@@ -183,4 +197,209 @@ it("stops all waiting searches without reporting a transfer timeout", async () =
   ]);
   expect(container.running).toBe(false);
   expect(warn).not.toHaveBeenCalled();
+});
+
+it("gates both sealed trees, the binding and a stable slice of new review IDs", () => {
+  const tree = { bytes: 448 * 1024 ** 2, paths: 30000 };
+  const trees = { base: tree, head: tree };
+  const env = {
+    RUNNER_BACKEND: "sandbox",
+    WARM_SANDBOX_PERCENT: "25",
+    WARM_SANDBOX: {},
+  } as Env;
+  const id = "3fffffff-0000-4000-8000-000000000000";
+  expect(smallWarmReview(env, id, trees)).toBe(true);
+  expect(
+    smallWarmReview(env, "40000000-0000-4000-8000-000000000000", trees),
+  ).toBe(false);
+  for (const WARM_SANDBOX_PERCENT of [
+    undefined,
+    "0",
+    "-1",
+    "NaN",
+    "1.5",
+    "101",
+  ]) {
+    expect(smallWarmReview({ ...env, WARM_SANDBOX_PERCENT }, id, trees)).toBe(
+      false,
+    );
+  }
+  expect(smallWarmReview({ ...env, WARM_SANDBOX: undefined }, id, trees)).toBe(
+    false,
+  );
+  expect(
+    smallWarmReview({ ...env, RUNNER_BACKEND: "self-hosted" }, id, trees),
+  ).toBe(false);
+  for (const version of ["base", "head"]) {
+    for (const bad of [
+      undefined,
+      { ...tree, bytes: -1 },
+      { ...tree, paths: 30001 },
+      { ...tree, bytes: tree.bytes + 1 },
+    ])
+      expect(smallWarmReview(env, id, { ...trees, [version]: bad })).toBe(
+        false,
+      );
+  }
+  for (const cmd of [
+    "sh",
+    "cargo",
+    "./cat",
+    "script/wc",
+    "python3",
+    "node",
+    "/tmp/bin/cat",
+  ])
+    expect(smallWarmCommand([cmd])).toBe(false);
+});
+
+function tier() {
+  const f = fixture();
+  f.container.slow = false;
+  const start = vi.spyOn(f.container, "start");
+  const saved = new Map();
+  const ctx = {
+    container: f.container,
+    storage: {
+      kv: {
+        get: (k: string) => saved.get(k),
+        put: (k: string, v: string) => saved.set(k, v),
+      },
+    },
+  } as unknown as DurableObjectState;
+  const legacy = vi.fn(async (_url: string, _options: RequestInit) =>
+    Response.json({ legacy: true }),
+  );
+  f.env.SANDBOX = {
+    idFromName: (name: string) => name,
+    get: (name: string) => {
+      expect(name).toBe("warm-review");
+      return { fetch: legacy };
+    },
+  } as any;
+  let object = new WarmSession(ctx, f.env);
+  const request = async (path: string, body?: unknown) =>
+    (
+      await object.fetch(
+        new Request("https://sandbox/" + path, {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      )
+    ).json();
+  return {
+    ...f,
+    start,
+    legacy,
+    request,
+    evict: () => {
+      object = new WarmSession(ctx, f.env);
+    },
+  };
+}
+
+it("retains the CPU, disk, network policy and shared versioned hydration at 6 GiB", async () => {
+  const { start, request, calls, legacy, container } = tier();
+  await request("search-warm", search);
+  await request("execute-warm", { ...job, command: ["/usr/bin/wc", "src/a"] });
+  await request("search-warm", { ...search, version: "base" });
+  expect(start).toHaveBeenCalledExactlyOnceWith({
+    image: "pinned-image",
+    instance: { vcpu: 4, memoryMib: 6144, diskMb: 20000 },
+    enableInternet: false,
+    entrypoint: ["/bin/sleep", "1800"],
+  });
+  expect(calls).toEqual([
+    "hydrate",
+    "search-cached",
+    "run-cached",
+    "hydrate",
+    "search-cached",
+  ]);
+  container.exitCode = 137;
+  expect(await request("execute-warm", job)).toMatchObject({ exit_code: 137 });
+  expect(legacy).not.toHaveBeenCalled();
+  expect(await request("stop")).toEqual({ stopped: true });
+  expect(container.running).toBe(false);
+});
+
+it.each(["start", "exec", "missing image"])(
+  "promotes once before dispatch on %s failure and remembers it after eviction",
+  async (phase) => {
+    const { container, request, start, legacy, evict } = tier();
+    if (phase === "start")
+      start.mockImplementationOnce(() => {
+        throw new Error("no capacity");
+      });
+    if (phase === "exec")
+      vi.spyOn(container, "exec").mockRejectedValueOnce(
+        new Error("launch rejected"),
+      );
+    if (phase === "missing image") container.images.runner = "";
+    expect(await request("execute-warm", job)).toEqual({ legacy: true });
+    expect(JSON.parse(legacy.mock.calls[0][1].body as string)).toEqual(job);
+    evict();
+    expect(await request("search-warm", search)).toEqual({ legacy: true });
+    expect(legacy).toHaveBeenCalledTimes(2);
+    expect(start).toHaveBeenCalledTimes(phase === "missing image" ? 0 : 1);
+    expect(container.running).toBe(false);
+  },
+);
+
+it("drains active readers on promotion, never replays a timeout and blocks late requests after stop", async () => {
+  const { request, container, ready, legacy, evict } = tier();
+  container.slow = true;
+  const pending = request("search-warm", search);
+  await ready;
+  expect(
+    await request("execute-warm", { ...job, command: ["cargo", "test"] }),
+  ).toEqual({ legacy: true });
+  expect(container.running).toBe(true);
+  await vi.advanceTimersByTimeAsync(61000);
+  expect(await pending).toMatchObject({ reason: "transfer_timeout" });
+  expect(container.running).toBe(false);
+  await request("stop");
+  evict();
+  expect(await request("search-warm", search)).toEqual({ outcome: "stopped" });
+  expect(await request("execute-warm", job)).toMatchObject({ timed_out: true });
+  expect(legacy).toHaveBeenCalledOnce();
+});
+
+it("keeps the full-size fallback available if retiring the smaller container fails", async () => {
+  const { container, request, legacy, warn } = tier();
+  await request("search-warm", search);
+  vi.spyOn(container, "destroy").mockRejectedValueOnce(
+    new Error("disconnected"),
+  );
+  expect(
+    await request("execute-warm", { ...job, command: ["sh", "-c", "true"] }),
+  ).toEqual({ legacy: true });
+  expect(warn).toHaveBeenCalledWith("warm sandbox cleanup deferred");
+  expect(legacy).toHaveBeenCalledOnce();
+  await request("stop");
+  expect(container.running).toBe(false);
+});
+
+it("propagates uncertain executor failure without resending the command on the other tier", async () => {
+  const { container, request, legacy } = tier();
+  await request("search-warm", search);
+  vi.spyOn(container, "exec").mockRejectedValueOnce(new Error("lost executor"));
+  await expect(request("execute-warm", job)).rejects.toThrow("lost executor");
+  expect(legacy).not.toHaveBeenCalled();
+});
+
+it("keeps the SQLite warm object closed to one-shot jobs and late searches", async () => {
+  const ns = (testEnv as { TEST_WARM_SANDBOX: DurableObjectNamespace })
+    .TEST_WARM_SANDBOX;
+  const sandbox = ns.get(ns.idFromName("warm-review"));
+  const post = (path: string, body?: unknown) =>
+    sandbox.fetch(`https://sandbox/${path}`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  expect((await post("execute", { ...job, kind: "graph" })).status).toBe(404);
+  expect(await (await post("stop")).json()).toEqual({ stopped: true });
+  expect(await (await post("search-warm", search)).json()).toEqual({
+    outcome: "stopped",
+  });
 });
