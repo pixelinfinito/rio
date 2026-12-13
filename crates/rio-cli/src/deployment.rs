@@ -39,6 +39,9 @@ pub struct Deployment {
     pub cf_profile: String,
     pub runner: Runner,
     pub runner_image: Option<String>,
+    /// Opt into the separate warm application. Zero provisions it without routing new reviews.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warm_sandbox_percent: Option<u8>,
     pub workers_subdomain: Option<String>,
     pub credential_store: CredentialStore,
     /// Custom OpenAI-compatible or Anthropic endpoints in the AI Gateway.
@@ -136,6 +139,7 @@ impl Default for Deployment {
             cf_profile: "default".into(),
             runner: Runner::Sandbox,
             runner_image: None,
+            warm_sandbox_percent: None,
             workers_subdomain: None,
             credential_store: CredentialStore::Keychain,
             custom_providers: Vec::new(),
@@ -156,6 +160,10 @@ pub fn constant_eq(a: &str, b: &str) -> bool {
 }
 impl Deployment {
     pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.warm_sandbox_percent.unwrap_or_default() <= 100,
+            "deployment.warm_sandbox_percent must be between 0 and 100"
+        );
         ensure!(
             (3..=48).contains(&self.name.len())
                 && self.name.starts_with(|c: char| c.is_ascii_lowercase())
@@ -960,10 +968,60 @@ fn metadata(
     if deployment.runner == Runner::Sandbox {
         value["containers"] = json!([{"class_name":"Sandbox"}]);
     }
-    if migration_tag != Some("v1") {
-        value["migrations"] = json!({"old_tag":migration_tag.unwrap_or(""),"new_tag":"v1","steps":[{"new_sqlite_classes":["Sandbox"]}]});
+    if migration_tag.is_none() {
+        value["migrations"] =
+            json!({"old_tag":"","new_tag":"v1","steps":[{"new_sqlite_classes":["Sandbox"]}]});
     }
     value
+}
+
+/// Keep the new namespace and image on rollback. Already running reviews
+/// have their routing decision in their Workflow input and queue messages.
+fn warm_metadata(meta: &mut Value, deployment: &Deployment, tag: Option<&str>, image: &str) {
+    let name = format!("{}-warm-sandbox", deployment.name);
+    let bindings = meta["bindings"].as_array_mut().unwrap();
+    bindings.push(
+        json!({"type":"durable_object_namespace","name":"WARM_SANDBOX","class_name":"WarmSandbox"}),
+    );
+    bindings.push(json!({"type":"plain_text","name":"WARM_SANDBOX_PERCENT","text":deployment.warm_sandbox_percent.unwrap_or_default().to_string()}));
+    meta["containers"].as_array_mut().unwrap().push(json!({
+        "class_name":"WarmSandbox", "name":name, "images":{"runner":image}
+    }));
+    if tag != Some("v2") {
+        let mut steps = Vec::new();
+        if tag.is_none() {
+            steps.push(json!({"new_sqlite_classes":["Sandbox"]}));
+        }
+        steps.push(json!({"new_sqlite_classes":["WarmSandbox"]}));
+        meta["migrations"] = json!({"old_tag":tag.unwrap_or(""),"new_tag":"v2","steps":steps});
+    }
+}
+
+/// Named images must be ready before uploading the Worker version. As in
+/// Wrangler, repeat the idempotent preparation request while pending.
+async fn prepare_warm_image(cf: &Cloudflare, base: &str, image: &str) -> Result<()> {
+    ensure!(
+        image.rsplit_once("@sha256:").is_some_and(
+            |(_, hash)| hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+        ),
+        "the warm sandbox requires a digest-pinned Cloudflare registry image"
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(900);
+    while std::time::Instant::now() < deadline {
+        let prepared = cf
+            .request(
+                Method::POST,
+                &format!("{base}/containers/image-preparations"),
+                Some(json!({"image":image})),
+            )
+            .await?;
+        match prepared["status"].as_str() {
+            Some("ready") => return Ok(()),
+            Some("pending") => tokio::time::sleep(Duration::from_secs(2)).await,
+            _ => bail!("Cloudflare could not prepare the warm sandbox image"),
+        }
+    }
+    bail!("timed out preparing the warm sandbox image")
 }
 /// The deployment's named steps, in order. Each is idempotent: it reuses what
 /// exists and creates or updates only what is missing or different, so a
@@ -1808,7 +1866,7 @@ impl Deployer {
             .and_then(|s| s["migration_tag"].as_str())
             .map(str::to_owned);
         ensure!(
-            migration_tag.is_none() || migration_tag.as_deref() == Some("v1"),
+            matches!(migration_tag.as_deref(), None | Some("v1" | "v2")),
             "Worker has an unsupported Durable Object migration tag; upgrade rather than downgrade"
         );
         for (suffix, class) in [
@@ -1835,13 +1893,33 @@ impl Deployer {
                 .insert(providers::PRICES_MARKER.into(), "1".into());
             self.secrets.save(&self.directory, &self.deployment)?;
         }
-        let meta = metadata(
+        let mut meta = metadata(
             &self.deployment,
             &self.db_id,
             &self.queue_id,
             &self.secrets,
             migration_tag.as_deref(),
         );
+        if self.deployment.runner == Runner::Sandbox
+            && (self.deployment.warm_sandbox_percent.is_some()
+                || migration_tag.as_deref() == Some("v2"))
+        {
+            let image = self
+                .image
+                .as_deref()
+                .context("warm sandbox image missing")?;
+            prepare_warm_image(cf, &base, image).await?;
+            warm_metadata(&mut meta, &self.deployment, migration_tag.as_deref(), image);
+        }
+        if existing.is_some() {
+            // Keep the operator's log and trace sampling during a rollout.
+            let settings = cf
+                .request(Method::GET, &format!("{upload_path}/settings"), None)
+                .await?;
+            if settings["observability"].is_object() {
+                meta["observability"] = settings["observability"].clone();
+            }
+        }
         let form = multipart::Form::new()
             .text("metadata", serde_json::to_string(&meta)?)
             .part(
@@ -1961,8 +2039,16 @@ impl Deployer {
             .clone()
             .context("the runner image was not copied; retry from the registry copy")?;
         let name = self.deployment.name.clone();
-        configure_container(self.cf()?, &self.base(), &name, &image).await?;
+        let warm = self.deployment.warm_sandbox_percent.is_some()
+            || self.migration_tag.as_deref() == Some("v2");
+        configure_container(self.cf()?, &self.base(), &name, &image, warm).await?;
         self.resource("sandbox-rollout", "Sandbox", SANDBOX_INSTANCE, "—", false);
+        if warm {
+            let percent = self.deployment.warm_sandbox_percent.unwrap_or_default();
+            return Ok(Outcome::Done(format!(
+                "{SANDBOX_INSTANCE} · warm canary configured for {percent}% of eligible reviews"
+            )));
+        }
         Ok(Outcome::Done(format!("{SANDBOX_INSTANCE} · rolling")))
     }
 
@@ -2265,7 +2351,13 @@ const SANDBOX_INSTANCE: &str = "standard-4";
 /// Containers at once: two concurrent reviews' analysis jobs, their run
 /// commands and retries, with room to spare.
 const SANDBOX_MAX_INSTANCES: u64 = 10;
-async fn configure_container(cf: &Cloudflare, base: &str, name: &str, image: &str) -> Result<()> {
+async fn configure_container(
+    cf: &Cloudflare,
+    base: &str,
+    name: &str,
+    image: &str,
+    warm: bool,
+) -> Result<()> {
     let namespaces = cf
         .list(&format!("{base}/workers/durable_objects/namespaces"))
         .await?;
@@ -2278,17 +2370,22 @@ async fn configure_container(cf: &Cloudflare, base: &str, name: &str, image: &st
     let apps = cf.list(&path).await?;
     let app_name = format!("{name}-sandbox");
     let existing = apps.iter().find(|a| a["name"] == app_name);
-    // Cloudflare requires at least 3 GiB per vCPU. Sandbox jobs declare the
-    // standard-4 ceiling (4 vCPUs / 12 GiB); Docker jobs retain their 2 GiB ceiling.
+    // The default scheduling policy requires at least 3 GiB per vCPU.
     let config = json!({"image":image,"instance_type":SANDBOX_INSTANCE});
     if let Some(existing) = existing {
         ensure!(
             existing["durable_objects"]["namespace_id"] == namespace_id,
             "Sandbox application belongs to another Durable Object"
         );
-        // A size or capacity change rolls out like an image change.
-        if existing["configuration"]["image"] != image
-            || existing["configuration"]["instance_type"] != SANDBOX_INSTANCE
+        // The API may expand standard-4 into resource fields. A canary
+        // percentage change must not roll the existing runner fleet.
+        let current = &existing["configuration"];
+        let same_size = current["instance_type"] == SANDBOX_INSTANCE
+            || (current["vcpu"] == 4
+                && current["memory_mib"] == 12288
+                && current["disk"]["size_mb"] == 20000);
+        if current["image"] != image
+            || !same_size
             || existing["max_instances"] != SANDBOX_MAX_INSTANCES
         {
             cf.request(
@@ -2307,7 +2404,66 @@ async fn configure_container(cf: &Cloudflare, base: &str, name: &str, image: &st
     } else {
         cf.request(Method::POST, &path, Some(json!({"name":app_name,"scheduling_policy":"default","configuration":config,"instances":0,"max_instances":SANDBOX_MAX_INSTANCES,"durable_objects":{"namespace_id":namespace_id}}))).await?;
     }
+    if warm {
+        // The scheduling policy is immutable. Never patch the original app
+        // or attach the new policy to its namespace.
+        let warm_name = format!("{name}-warm-sandbox");
+        let ns = namespaces
+            .iter()
+            .find(|n| {
+                n["script"] == name
+                    && n["class"] == "WarmSandbox"
+                    && n["preview"].is_null()
+                    && n["dispatch_namespace"].is_null()
+            })
+            .context("deployed WarmSandbox namespace missing")?;
+        let warm_namespace = string(ns, "id")?;
+        ensure!(
+            warm_namespace != namespace_id,
+            "warm sandbox must have a separate namespace"
+        );
+        if !warm_application_exists(&apps, &warm_name, warm_namespace)? {
+            cf.request(
+                Method::POST,
+                &path,
+                Some(json!({
+                    "name":warm_name, "scheduling_policy":"durable_object",
+                    "durable_objects":{"namespace_id":warm_namespace}
+                })),
+            )
+            .await?;
+        }
+    }
     Ok(())
+}
+
+/// An application from the account list is identified by its name and explicit
+/// namespace binding. Its own ID is not needed to reuse it without a write.
+fn warm_application_exists(apps: &[Value], name: &str, namespace: &str) -> Result<bool> {
+    let mut found = false;
+    for app in apps {
+        let named = app["name"] == name;
+        let bound = app["durable_objects"]["namespace_id"] == namespace;
+        if !named && !bound {
+            continue;
+        }
+        let app_name = app["name"].as_str().unwrap_or("<unnamed>");
+        let id = app["id"].as_str().unwrap_or("<unknown>");
+        ensure!(
+            named,
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting name, expected {name:?}"
+        );
+        ensure!(
+            bound,
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting durable_objects.namespace_id, expected {namespace:?}"
+        );
+        ensure!(
+            app["scheduling_policy"] == "durable_object",
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting scheduling_policy, expected durable_object"
+        );
+        found = true;
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -2450,6 +2606,222 @@ mod tests {
             .unwrap();
         assert_eq!(told["type"], "plain_text");
         assert_eq!(told["text"], SUBREQUEST_LIMIT.to_string());
+    }
+    #[test]
+    fn warm_sandbox_is_opt_in_and_never_downgrades_the_namespace() {
+        let mut d = Deployment {
+            account_id: Some("a".repeat(32)),
+            ..Default::default()
+        };
+        assert!(
+            !toml::to_string(&d)
+                .unwrap()
+                .contains("warm_sandbox_percent")
+        );
+        d.warm_sandbox_percent = Some(101);
+        assert!(d.validate().is_err());
+        d.warm_sandbox_percent = Some(0);
+        d.validate().unwrap();
+        let mut fresh = metadata(&d, "db", "queue", &Secrets::default(), None);
+        warm_metadata(&mut fresh, &d, None, "pinned");
+        assert_eq!(
+            fresh["migrations"],
+            json!({"old_tag":"","new_tag":"v2","steps":[
+                {"new_sqlite_classes":["Sandbox"]},{"new_sqlite_classes":["WarmSandbox"]}
+            ]})
+        );
+        assert_eq!(fresh["containers"][0], json!({"class_name":"Sandbox"}));
+        assert_eq!(
+            fresh["containers"][1],
+            json!({
+                "name":"rio-warm-sandbox","class_name":"WarmSandbox","images":{"runner":"pinned"}
+            })
+        );
+        assert!(
+            fresh["bindings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["name"] == "WARM_SANDBOX_PERCENT" && b["text"] == "0")
+        );
+    }
+    #[test]
+    fn warm_application_matches_the_binding_and_rejects_name_namespace_or_policy_conflicts() {
+        let exists = |apps: &[Value]| warm_application_exists(apps, "rio-warm-sandbox", "ns");
+        let app = json!({
+            "id": "ns", "name": "rio-warm-sandbox", "scheduling_policy": "durable_object",
+            "durable_objects": {"namespace_id": "ns"}
+        });
+        assert!(!exists(&[]).unwrap());
+        assert!(exists(std::slice::from_ref(&app)).unwrap());
+        let mut distinct = app.clone();
+        distinct["id"] = json!("other-app-id");
+        assert!(exists(std::slice::from_ref(&distinct)).unwrap());
+        assert!(!exists(&[json!({"name":"unrelated","scheduling_policy":"default"})]).unwrap());
+        for (field, value, reason) in [
+            ("name", json!("another-app"), "conflicting name"),
+            (
+                "durable_objects",
+                json!({"namespace_id":"another-namespace"}),
+                "conflicting durable_objects.namespace_id",
+            ),
+            (
+                "scheduling_policy",
+                json!("default"),
+                "conflicting scheduling_policy",
+            ),
+        ] {
+            let mut conflicting = distinct.clone();
+            conflicting[field] = value;
+            conflicting["configuration"] = json!({"env": "private-value"});
+            let err = exists(&[app.clone(), conflicting.clone()])
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(conflicting["name"].as_str().unwrap()), "{err}");
+            assert!(err.contains("other-app-id"), "{err}");
+            assert!(err.contains(reason), "{err}");
+            assert!(!err.contains("private-value"));
+        }
+    }
+    #[tokio::test]
+    async fn warm_upgrade_and_rollback_leave_the_original_fleet_and_observability_intact() {
+        for (tag, percent, expected_text) in [("v1", Some(5), "5"), ("v2", None, "0")] {
+            let account = "b".repeat(32);
+            let image = format!(
+                "registry.cloudflare.com/{account}/rio-runner@sha256:{}",
+                "a".repeat(64)
+            );
+            let current = image.clone();
+            let mock = Mock::start_with(
+                true,
+                false,
+                Arc::new(move |method, target, _| {
+                    let path = target.split('?').next()?;
+                    if method == "POST" && path.ends_with("/containers/image-preparations") {
+                        return Some(json!({"status":"ready"}));
+                    }
+                    if method != "GET" {
+                        return None;
+                    }
+                    if path.ends_with("/workers/scripts") {
+                        return Some(
+                            json!([{"id":"rio","tags":["rio-managed"],"migration_tag":tag}]),
+                        );
+                    }
+                    if path.ends_with("/workers/scripts/rio/settings") {
+                        return Some(
+                            json!({"observability":{"enabled":true,"head_sampling_rate":0.75}}),
+                        );
+                    }
+                    if path.ends_with("/workers/durable_objects/namespaces") {
+                        return Some(json!([{"script":"rio","class":"Sandbox","id":"original"},
+                        {"script":"rio","class":"WarmSandbox","id":"new"}]));
+                    }
+                    if path.ends_with("/containers/applications") {
+                        let mut apps = vec![
+                            json!({"id":"app","name":"rio-sandbox","max_instances":10,
+                        "configuration":{"image":current,"vcpu":4,"memory_mib":12288,"disk":{"size_mb":20000}},
+                        "durable_objects":{"namespace_id":"original"}}),
+                        ];
+                        if tag == "v2" {
+                            apps.push(json!({"id":"warm-app","name":"rio-warm-sandbox","scheduling_policy":"durable_object",
+                            "durable_objects":{"namespace_id":"new"}}));
+                        }
+                        return Some(json!(apps));
+                    }
+                    None
+                }),
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let mut deployer = Deployer::at(
+                dir.path().into(),
+                DeployArgs::default(),
+                false,
+                false,
+                Arc::new(|_| {}),
+            )
+            .unwrap();
+            deployer.cf = Some(Cloudflare::at(&mock.url, "test").unwrap());
+            deployer.deployment.account_id = Some(account);
+            deployer.deployment.warm_sandbox_percent = percent;
+            deployer.image = Some(image.clone());
+            deployer.worker_upload().await.unwrap();
+            deployer.sandbox_rollout().await.unwrap();
+            let requests = mock.requests.lock().unwrap();
+            let upload = requests
+                .iter()
+                .position(|(m, p, _)| m == "PUT" && p.ends_with("/workers/scripts/rio"))
+                .unwrap();
+            let prep = requests
+                .iter()
+                .position(|(m, p, _)| m == "POST" && p.ends_with("/containers/image-preparations"))
+                .unwrap();
+            assert!(prep < upload);
+            assert_eq!(
+                serde_json::from_str::<Value>(&requests[prep].2).unwrap(),
+                json!({"image":image})
+            );
+            let meta: Value = requests[upload]
+                .2
+                .lines()
+                .find_map(|line| serde_json::from_str(line).ok())
+                .unwrap();
+            assert_eq!(meta["observability"]["head_sampling_rate"], 0.75);
+            assert_eq!(meta["containers"][1]["images"]["runner"], image);
+            assert!(
+                meta["bindings"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|b| b["name"] == "WARM_SANDBOX_PERCENT" && b["text"] == expected_text)
+            );
+            let writes: Vec<_> = requests
+                .iter()
+                .filter(|(m, p, _)| m != "GET" && p.contains("/containers/applications"))
+                .collect();
+            if tag == "v1" {
+                assert_eq!(
+                    meta["migrations"],
+                    json!({"old_tag":"v1","new_tag":"v2","steps":[{"new_sqlite_classes":["WarmSandbox"]}]})
+                );
+                assert_eq!(writes.len(), 1);
+                assert_eq!(writes[0].0, "POST");
+                assert_eq!(
+                    serde_json::from_str::<Value>(&writes[0].2).unwrap(),
+                    json!({
+                        "name":"rio-warm-sandbox","scheduling_policy":"durable_object","durable_objects":{"namespace_id":"new"}
+                    })
+                );
+            } else {
+                assert!(meta.get("migrations").is_none());
+                assert!(writes.is_empty());
+            }
+        }
+    }
+    #[tokio::test]
+    async fn warm_image_rejects_unpinned_or_unprepared_images_before_upload() {
+        let mock = Mock::start_with(
+            false,
+            false,
+            Arc::new(|_, _, _| Some(json!({"status":"error"}))),
+        );
+        let cf = Cloudflare::at(&mock.url, "test").unwrap();
+        assert!(
+            prepare_warm_image(&cf, "/accounts/test", "runner:latest")
+                .await
+                .is_err()
+        );
+        assert!(mock.requests.lock().unwrap().is_empty());
+        assert!(
+            prepare_warm_image(
+                &cf,
+                "/accounts/test",
+                &format!("runner@sha256:{}", "a".repeat(64))
+            )
+            .await
+            .is_err()
+        );
+        assert_eq!(mock.requests.lock().unwrap().len(), 1);
     }
     struct Mock {
         url: String,

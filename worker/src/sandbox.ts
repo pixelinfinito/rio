@@ -14,6 +14,7 @@ import {
   snapshotFor,
   transferMs,
 } from "./archive";
+import { SMALL_WARM_MIB, smallWarmCommand } from "./warm-routing";
 import { SandboxQa } from "./qa-sandbox";
 /** A job stopped at its deadline: a result, so the queue never redelivers it. */
 export function timedOut(
@@ -105,6 +106,99 @@ export class Sandbox extends DurableObject<Env> {
     return Response.json(await this.runner.run(job));
   }
 }
+/** Only raised before a command has been sent to the executor. */
+class WarmStartFailure extends Error {}
+
+/** The optional, independently scheduled application. One object per review. */
+export class WarmSandbox extends DurableObject<Env> {
+  private session = new WarmSession(this.ctx, this.env);
+  alarm() {
+    return this.session.alarm();
+  }
+  fetch(request: Request) {
+    return this.session.fetch(request);
+  }
+}
+
+/** Promotion is permanent, including after eviction. In-flight readers finish
+ * on the old tree while new requests share the full-size runner. */
+export class WarmSession {
+  private runner: SandboxRunner;
+  constructor(
+    private ctx: DurableObjectState,
+    private env: Env,
+  ) {
+    this.runner = new SandboxRunner(ctx, env, true);
+  }
+
+  async alarm() {
+    await this.runner.onIdleAlarm();
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    const state = this.ctx.storage.kv;
+    if (path === "/stop") {
+      state.put("route", "stopped");
+      return Response.json(await this.runner.stop());
+    }
+    if (path !== "/execute-warm" && path !== "/search-warm")
+      return new Response(null, { status: 404 });
+
+    const body: WarmSearchRequest | Execution = await request.json();
+    const job = "kind" in body ? body : undefined;
+    invariant(
+      path === "/execute-warm" ? job?.kind === "run" : !job,
+      "invalid warm request",
+    );
+    const ended = () =>
+      Response.json(job ? stopped(job) : { outcome: "stopped" });
+    const route = state.get("route");
+    if (route === "stopped") return ended();
+    const reader =
+      !job ||
+      (smallWarmCommand(job.command) && job.limits.memory_mb <= SMALL_WARM_MIB);
+    if (route !== "full" && reader) {
+      try {
+        if (!this.ctx.container) throw new WarmStartFailure();
+        const result =
+          "kind" in body
+            ? await this.runner.runWarm(body)
+            : await this.runner.searchWarm(body);
+        return Response.json(result);
+      } catch (error) {
+        if (!(error instanceof WarmStartFailure)) throw error;
+      } finally {
+        // A concurrent promotion may have left this as the last reader.
+        if (state.get("route") === "full") await this.retire();
+      }
+    }
+    if (state.get("route") === "stopped") return ended();
+    if (state.get("route") !== "full") {
+      state.put("route", "full");
+      console.info("warm sandbox promoted", {
+        review_id: body.review_id,
+        reason: reader ? "startup" : "command",
+      });
+      await this.retire();
+      if (state.get("route") === "stopped") return ended();
+    }
+    // No retry of a command exit, timeout, or uncertain execution. Forward
+    // only on a sizing decision or a failure to launch the warm executor.
+    const full = this.env.SANDBOX;
+    return full
+      .get(full.idFromName(`warm-${body.review_id}`))
+      .fetch(request.url, { method: "POST", body: JSON.stringify(body) });
+  }
+
+  private async retire() {
+    // Cleanup cannot turn a completed command into an infrastructure error.
+    // The existing idle alarm and container TTL still bound its lifetime.
+    await this.runner.onIdleAlarm().catch(() => {
+      console.warn("warm sandbox cleanup deferred");
+    });
+  }
+}
 /** One container's job(s) and stop, apart from the Durable Object around it. */
 export class SandboxRunner {
   private stopped = false;
@@ -127,6 +221,7 @@ export class SandboxRunner {
     private ctx: Pick<DurableObjectState, "container"> &
       Partial<Pick<DurableObjectState, "storage">>,
     private env: Env,
+    private smallWarm = false,
   ) {}
   async stop() {
     // The execution(s) in flight answer with `stopped` at once,
@@ -195,10 +290,26 @@ export class SandboxRunner {
     const container = this.ctx.container!;
     if (!container.running) {
       this.hydrated.clear();
-      container.start({
+      const options = {
         enableInternet: false,
         entrypoint: ["/bin/sleep", String(WARM_CONTAINER_TTL_S)],
-      });
+      };
+      if (!this.smallWarm) return container.start(options);
+      try {
+        const image = container.images.runner;
+        if (!image) throw new WarmStartFailure();
+        container.start({
+          ...options,
+          image,
+          instance: {
+            vcpu: SANDBOX_CPUS,
+            memoryMib: SMALL_WARM_MIB,
+            diskMb: 20000,
+          },
+        });
+      } catch {
+        throw new WarmStartFailure();
+      }
     }
   }
   private ensureWarmHydrated(
@@ -237,6 +348,7 @@ export class SandboxRunner {
       () => controller.abort(),
       transferMs(snapshot.index.trees, [job.version]),
     );
+    let launched = false;
     try {
       const proc = await this.ctx.container!.exec(
         ["/usr/bin/python3", "/opt/rio/execute.py", "hydrate"],
@@ -248,6 +360,7 @@ export class SandboxRunner {
           user: "10001",
         },
       );
+      launched = true;
       const stream = await snapshotInput(
         snapshot,
         { ...job, needs: [job.version] },
@@ -266,8 +379,26 @@ export class SandboxRunner {
       const res = JSON.parse(new TextDecoder().decode(output.stdout));
       this.hydrated.add(key);
       this.searchRetryAt.delete(key);
+      if (this.env.WARM_SANDBOX)
+        console.info("warm sandbox hydrated", {
+          review_id: job.review_id,
+          version: job.version,
+          memory_mib: this.smallWarm ? SMALL_WARM_MIB : SANDBOX_MEMORY_MB,
+          transfer_ms: Date.now() - started,
+          extract_ms: res.extract_ms,
+          archive_bytes: measured.bytes,
+        });
       return Number(res.extract_ms ?? 0);
     } catch (error) {
+      // exec waits for asynchronous container startup. A launch rejection
+      // precedes any archive bytes or command and is safe to redirect.
+      if (
+        !launched &&
+        this.smallWarm &&
+        !controller.signal.aborted &&
+        !this.stopped
+      )
+        throw new WarmStartFailure();
       if (!controller.signal.aborted || this.stopped) throw error;
       this.searchRetryAt.set(key, Date.now() + WARM_IDLE_MS);
       // Every waiter gets the transfer's timing, even one that joined late.
@@ -323,7 +454,7 @@ export class SandboxRunner {
       network: false,
       limits: {
         wall_ms: SEARCH_WALL_MS,
-        memory_mb: SANDBOX_MEMORY_MB,
+        memory_mb: this.smallWarm ? SMALL_WARM_MIB : SANDBOX_MEMORY_MB,
         cpu: SANDBOX_CPUS,
         output_bytes: 65536,
       },

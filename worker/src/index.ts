@@ -40,6 +40,7 @@ import {
   uploadPart,
 } from "./upload";
 import { TRANSFER_CAP_MS, jobInput } from "./archive";
+import { warmNamespace } from "./warm-routing";
 import { reconcile, sweepReviews } from "./reconcile";
 import { attachStatements, lineageId } from "./lineage";
 import { passing, steady, Store } from "./storage";
@@ -82,7 +83,7 @@ import {
 } from "./github";
 export { ReviewWorkflow } from "./workflow";
 export { MigrationWorkflow } from "./migrate";
-export { Sandbox } from "./sandbox";
+export { Sandbox, WarmSandbox } from "./sandbox";
 export { QaSandboxGateway } from "./qa-sandbox-gateway";
 const app = new Hono<{ Bindings: Env }>();
 /**
@@ -1044,7 +1045,8 @@ export default {
         continue;
       }
       try {
-        const { review_id, job_id, attempt } = message.body as JobMessage,
+        const { review_id, job_id, attempt, small_warm } =
+            message.body as JobMessage,
           store = new Store(env);
         if (await store.cancelled(review_id)) {
           // Not started, or redelivered after its container was stopped.
@@ -1070,8 +1072,9 @@ export default {
         }
         const payload = await store.get<Execution>(row.payload_key);
         const warm = payload.kind === "run";
-        const sandbox = env.SANDBOX.get(
-          env.SANDBOX.idFromName(
+        const ns = warmNamespace(env, warm && small_warm);
+        const sandbox = ns.get(
+          ns.idFromName(
             warm ? `warm-${review_id}` : `${review_id}-${job_id}-${attempt}`,
           ),
         );

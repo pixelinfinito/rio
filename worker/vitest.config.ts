@@ -60,7 +60,10 @@ export default defineConfig({
           PUBLIC_URL: "https://rio.example.test",
           TEST_GITHUB_PUBLIC_KEY: app.publicKey,
         },
-        durableObjects: { SANDBOX: "Sandbox" },
+        durableObjects: {
+          SANDBOX: "Sandbox",
+          TEST_WARM_SANDBOX: { className: "WarmSandbox", useSQLite: true },
+        },
       },
     }),
   ],

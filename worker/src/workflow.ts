@@ -115,6 +115,7 @@ import {
 } from "./council-audit";
 import memberWeights from "./member-weights.json";
 import { SUPERSEDED, pullOf, supersededReview } from "./pulls";
+import { warmNamespace } from "./warm-routing";
 import { createJob, createModelJob, stopRunners, withdrawIdle } from "./jobs";
 import { needs, transferMs } from "./archive";
 import { createQaJob } from "./qa-jobs";
@@ -183,6 +184,7 @@ import {
   type TreeReader,
 } from "./snapshot";
 export interface WorkflowParams {
+  small_warm?: true;
   review_id: string;
   snapshot_key: string;
 }
@@ -965,25 +967,24 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           .filter(Boolean),
       ),
     ].slice(0, 8);
-    let warmSearchUsed = false;
+    const warm = warmNamespace(this.env, event.payload.small_warm);
     const remoteSearch: RemoteSearch | undefined =
       this.env.RUNNER_BACKEND === "sandbox" && this.env.SANDBOX
         ? async (version, pattern, scope, scoped) => {
-            warmSearchUsed = true;
-            const resp = await this.env.SANDBOX.get(
-              this.env.SANDBOX.idFromName(`warm-${id}`),
-            ).fetch("https://sandbox/search-warm", {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
-                review_id: id,
-                snapshot_id: submission.snapshot_id,
-                version,
-                pattern,
-                scope,
-                scoped,
-              }),
-            });
+            const resp = await warm
+              .get(warm.idFromName(`warm-${id}`))
+              .fetch("https://sandbox/search-warm", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                  review_id: id,
+                  snapshot_id: submission.snapshot_id,
+                  version,
+                  pattern,
+                  scope,
+                  scoped,
+                }),
+              });
             if (!resp.ok) return null;
             const body = (await resp.json()) as any;
             if (body?.outcome !== "ok") return null;
@@ -1000,19 +1001,6 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
       changedDirs,
       maxUnscopedPaths: LARGE_SEARCH_PATHS,
       maxSearchFileBytes: SEARCH_BLOB_LIMIT,
-    };
-    const largeTree =
-      snapshot.index.trees.head.paths >= LARGE_SEARCH_PATHS ||
-      snapshot.index.trees.base.paths >= LARGE_SEARCH_PATHS;
-    const stopWarmSearch = async () => {
-      if (
-        (warmSearchUsed || largeTree) &&
-        this.env.RUNNER_BACKEND === "sandbox" &&
-        this.env.SANDBOX
-      )
-        await this.env.SANDBOX.get(this.env.SANDBOX.idFromName(`warm-${id}`))
-          .fetch("https://sandbox/stop", { method: "POST" })
-          .catch(() => {});
     };
     const execute = async (
       name: string,
@@ -1063,6 +1051,7 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
                   attempt,
                   kind === "run" ? undefined : { profile: submission.profile },
                   cap,
+                  event.payload.small_warm,
                 );
               } catch (err) {
                 if (err instanceof Error && /cancel/.test(err.message))
@@ -3700,7 +3689,6 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           report.footer.notes = notes;
         }
         await stopRunners(this.env, id);
-        await stopWarmSearch();
         await withdrawIdle(this.env, id);
         // A pull request review cancelled (or superseded) before its
         // publication was made posted nothing, or only part of it: it does not
@@ -3831,7 +3819,6 @@ export class ReviewWorkflow extends WorkflowEntrypoint<Env, WorkflowParams> {
           .first();
         if (!ended) return;
         await stopRunners(this.env, id);
-        await stopWarmSearch();
         await withdrawIdle(this.env, id);
         await store.event(id, "review:partial", { report });
         await settleAnnouncement(

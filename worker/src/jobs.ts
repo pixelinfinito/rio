@@ -6,6 +6,7 @@ import type {
   Version,
   Profile,
 } from "./types";
+import { SMALL_WARM_MIB, smallWarmCommand } from "./warm-routing";
 import { Store } from "./storage";
 import { canonical, hash, invariant } from "./validation";
 import { needs } from "./archive";
@@ -41,11 +42,13 @@ export async function createJob(
   context?: { profile: Profile },
   /** A caller's own wall bound, below the review's remaining time. */
   wallCapMs?: number,
+  smallWarm = false,
 ): Promise<number> {
   const store = new Store(env);
   invariant(!(await store.cancelled(review)), "cancelled");
   const remaining = await store.remainingMs(review);
   const sandbox = env.RUNNER_BACKEND === "sandbox";
+  const canary = sandbox && smallWarm && kind === "run";
   const execution: Execution = {
     protocol: 1,
     review_id: review,
@@ -67,8 +70,11 @@ export async function createJob(
           wallCapMs ?? Infinity,
         ),
       ),
-      // The Sandbox runs on standard-4 (4 vCPUs, 12 GiB).
-      memory_mb: sandbox ? SANDBOX_MEMORY_MB : 2048,
+      memory_mb: !sandbox
+        ? 2048
+        : canary && smallWarmCommand(command)
+          ? SMALL_WARM_MIB
+          : SANDBOX_MEMORY_MB,
       cpu: sandbox ? SANDBOX_CPUS : 2,
       output_bytes: 1024 * 1024,
       ...(kind === "run" ? {} : { artifact_bytes: ARTIFACT_LIMIT }),
@@ -83,7 +89,12 @@ export async function createJob(
   )
     .bind(job, review, attempt, key, Date.now(), kind)
     .run();
-  await env.JOBS.send({ review_id: review, job_id: job, attempt });
+  await env.JOBS.send({
+    review_id: review,
+    job_id: job,
+    attempt,
+    ...(canary ? { small_warm: true as const } : {}),
+  });
   return execution.limits.wall_ms;
 }
 export const SANDBOX_MEMORY_MB = 12288;
@@ -291,20 +302,33 @@ export async function stopRunners(env: Env, review: string) {
     list.push({ id: job.id, attempt: job.attempt });
     targets.set(target, list);
   }
-  if (!targets.has(`warm-${review}`)) {
-    const hasWarm = await env.DB.prepare(
-      "SELECT 1 AS has_run FROM jobs WHERE review_id=? AND kind='run' LIMIT 1",
+  // Searches have no job row. Also stop the full tier after a promotion,
+  // including on cancellation, Workflow replay and a rollout back to 0%.
+  const warm = `warm-${review}`;
+  if (!targets.has(warm)) {
+    // A pull request still in preparation has no Workflow or warm object.
+    const submitted = await env.DB.prepare(
+      "SELECT 1 FROM reviews WHERE id=? AND submission_key<>''",
     )
       .bind(review)
       .first();
-    if (hasWarm) targets.set(`warm-${review}`, []);
+    if (submitted) targets.set(warm, []);
   }
   for (const [target, jobs] of targets)
     try {
-      const response = await env.SANDBOX.get(
-        env.SANDBOX.idFromName(target),
-      ).fetch("https://sandbox/stop", { method: "POST" });
-      if (response.ok)
+      const namespaces =
+        target === warm && env.WARM_SANDBOX
+          ? [env.WARM_SANDBOX, env.SANDBOX]
+          : [env.SANDBOX];
+      const stopped = await Promise.all(
+        namespaces.map(async (ns) => {
+          const response = await ns
+            .get(ns.idFromName(target))
+            .fetch("https://sandbox/stop", { method: "POST" });
+          return response.ok;
+        }),
+      );
+      if (stopped.every(Boolean))
         for (const job of jobs) await withdraw(env, job.id, job.attempt);
     } catch {
       // Best effort: the container's own deadline still ends it.

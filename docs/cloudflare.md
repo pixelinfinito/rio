@@ -366,18 +366,18 @@ container after completion or timeout. Do not mount the Docker socket, credentia
 or host workspace into the execution container. The Docker daemon itself is part
 of the trusted runner host. Use a dedicated machine/account for untrusted code.
 
-Cloudflare Sandbox uses the native Container API with network disabled, a fresh
-container per job, CPU/memory limits, a non-root executor, a bounded output stream
-and container destruction in `finally`. The default Sandbox application uses four
-vCPUs and 12 GiB (`standard-4`, at most ten at once) to meet Cloudflare's
-instance-size constraints; Sandbox job records declare that ceiling. The Docker
-backend uses two CPUs and 2 GiB. Analysis jobs (checks, graph) get up to eight
-minutes of command wall, capped at 40% of the review's remaining time, plus a
-transfer allowance for their archive (a minute plus 4 MiB/s, at most four
-minutes); run commands keep two minutes. A deadline is a timed-out result, never
-redelivered, and a missing analysis leaves the review incomplete rather than
-failing it. Its immutable materializer rejects path
-escapes and does not follow symlinks. Tool run permission defaults to true for
+Cloudflare Sandbox uses the native Container API with network disabled, CPU and
+memory limits, a non-root executor and bounded output. One-shot jobs get a fresh
+container. Searches and `run` commands share a warm container per review, with
+separate cached trees for base and head and a fresh working directory per command.
+The default Sandbox application uses four vCPUs and 12 GiB (`standard-4`, at most
+ten at once). The Docker backend uses two CPUs and 2 GiB. Analysis jobs (checks,
+graph) get up to eight minutes of command wall, capped at 40% of the review's
+remaining time, plus a transfer allowance for their archive (a minute plus
+4 MiB/s, at most four minutes). Run commands keep two minutes. A deadline
+produces a timed-out result and ends delivery. A missing analysis leaves the
+review incomplete. The immutable materializer rejects path escapes and
+does not follow symlinks. Tool run permission defaults to true for
 correctness/verifier and false for other general agents. Profile agent declarations
 can override `run`; fork review restrictions take final precedence.
 
@@ -385,6 +385,66 @@ The runner image includes Rust, Python and Node. Project dependencies must be
 available in a deliberately provisioned runner image to execute their checks
 without network. Missing or mismatched dependencies produce incomplete check
 outcomes; Rio does not silently install packages or call an incomplete run clean.
+
+### Optional smaller warm containers
+
+Cloudflare [bills container memory](https://developers.cloudflare.com/containers/pricing/)
+by allocated GiB-seconds. A minute at 6 GiB costs half as much in memory as a
+minute at 12 GiB. CPU, disk, storage requests and time on the full runner still
+count. The percentage below selects reviews, so it does not cap concurrent
+containers or guarantee a particular reduction in the bill.
+
+The default deployment uses only the existing Sandbox application. To opt in,
+add `warm_sandbox_percent = 0` under the existing `[deployment]` in the Rio
+configuration and run `rio deploy`. This provisions a second application,
+`<name>-warm-sandbox`, without assigning traffic. It needs access to Cloudflare's
+[Durable Object scheduling policy](https://developers.cloudflare.com/containers/configuration/scheduling-policy/)
+and image preparation. Rio reuses the managed registry digest. If supplying
+a Cloudflare registry image directly, use an `@sha256:` digest. The v2 migration
+adds a separate SQLite namespace for `WarmSandbox`. The original application
+keeps its scheduling policy and ten-instance limit. The new application is
+subject to the account limits and has no separate Cloudflare instance cap.
+
+For a small canary, set `warm_sandbox_percent = 5` and redeploy. Valid percentages
+are integers from 0 through 100. Rio samples the server-generated review ID at
+submission and carries that decision through Workflow replays and queued jobs.
+Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
+
+- Selected reviews start searches on a container with 6 GiB, four vCPUs
+  and 20 GB disk. Before a switch to 12 GiB, a `run` job can share this
+  container only if it invokes an allowed reader directly (for example,
+  `cat` or `/usr/bin/wc`) and requests at most 6 GiB. Rio sets that limit
+  for these readers. A shell wrapper such as `sh -c 'cat file'` goes to
+  12 GiB. The four search slots, two command slots and three-minute idle
+  timeout are unchanged.
+- An interpreter, build or other unrecognized command moves the rest of that
+  review to 12 GiB. A failure to launch the smaller sandbox can also trigger
+  this switch. An already extracted version may need another transfer on the
+  full runner. A timeout or nonzero command exit never triggers a size retry.
+- Preparation, graph, checks, static analysis, QA and self-hosted execution keep
+  their existing sizing. Cancellation and completion stop both warm tiers.
+
+Check the Worker log events `warm sandbox hydrated` and `warm sandbox promoted`
+by review ID. Compare billed GiB-seconds, observed memory peaks, median and p95
+elapsed times, repeat transfers, missing results and incomplete reviews against
+similar full-size reviews before expanding.
+
+To stop new assignments, set `warm_sandbox_percent = 0` and run `rio deploy`
+with a CLI that supports the v2 migration. Even at zero, the CLI prepares the
+digest-pinned runner image before uploading the Worker. Keep that image
+available in the Cloudflare registry. If image preparation fails, the previous
+percentage remains active. Restore access to the image or wait for the service
+to recover, then retry. In the Cloudflare dashboard, open **Workers & Pages**,
+select the deployed Worker and go to **Settings → Variables and Secrets**.
+Confirm that `WARM_SANDBOX_PERCENT` is `0`. Existing reviews keep their
+assignment, so retain both applications and their namespaces while those
+reviews finish.
+
+To compare the two memory limits locally on Linux with Docker and cgroup v2,
+run `RIO_RUNNER_IMAGE=rio-runner:0.3.0 python3 worker/runner/bench_warm.py`
+from a checkout with a built image. The benchmark alternates sizes, checks
+normalized output and memory events, and reports timings. It excludes Cloudflare
+placement, network transfers and switching to the full runner.
 
 ## Snapshot protocol
 

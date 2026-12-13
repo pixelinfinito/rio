@@ -4,7 +4,7 @@ import worker, { app, transient } from "../src/index";
 import { D1Ledger, Store, steady } from "../src/storage";
 import { hash, canonical } from "../src/validation";
 import { jobToken, sign } from "../src/auth";
-import { createJob, createModelJob, finishJob } from "../src/jobs";
+import { createJob, createModelJob, finishJob, stopRunners } from "../src/jobs";
 import { RUNNER_SEEN_MS, runnerModelEndpoint } from "../src/council-audit";
 import { allMigrations, profile, snapshot, submission } from "./fixtures";
 import type { Env } from "../src/types";
@@ -539,6 +539,141 @@ describe("Worker API and storage", () => {
     });
   });
 
+  it("pins the warm tier across rollout changes, limits only readers and stops both tiers", async () => {
+    const calls: string[] = [];
+    const namespace = (tier: string) => ({
+      idFromName: (name: string) => name,
+      get: (name: string) => ({
+        async fetch(url: string, init: RequestInit) {
+          const path = new URL(url).pathname;
+          calls.push(`${tier} ${name} ${path}`);
+          if (path === "/stop") return Response.json({ stopped: true });
+          const job = JSON.parse(init.body as string);
+          return Response.json({
+            outcome: "exited",
+            job_id: job.job_id,
+            attempt: job.attempt,
+            version: job.version,
+            exit_code: 0,
+            stdout: "",
+            stderr: "",
+            timed_out: false,
+            truncated: false,
+          });
+        },
+      }),
+    });
+    const assignments = new Map<string, { small_warm?: true }>();
+    const sandbox = {
+      ...runtime,
+      RUNNER_BACKEND: "sandbox",
+      SANDBOX: namespace("full"),
+      WARM_SANDBOX: namespace("small"),
+      WARM_SANDBOX_PERCENT: "100",
+      REVIEWS: {
+        ...fakeWorkflow,
+        async create(req: any) {
+          assignments.set(req.id, req.params);
+        },
+      },
+    } as unknown as Env;
+    const uploaded = await upload();
+    const s = submission();
+    s.snapshot_id = ((await uploaded.json()) as any).id;
+    const submit = async () => {
+      const res = await app.request(
+        "https://rio.test/v1/reviews",
+        { method: "POST", headers: owner, body: JSON.stringify(s) },
+        sandbox,
+      );
+      expect(res.status).toBe(202);
+      return ((await res.json()) as { id: string }).id;
+    };
+    const id = await submit();
+    const params = assignments.get(id)!;
+    expect(params).toMatchObject({ review_id: id, small_warm: true });
+    sandbox.WARM_SANDBOX_PERCENT = "0";
+    const after = await submit();
+    const full = assignments.get(after)!;
+    expect(full).toMatchObject({ review_id: after });
+    expect(full.small_warm).toBeUndefined();
+    // Search-only reviews have no run job row to identify the warm object.
+    const searchOnly = await submit();
+    expect(new Set([id, after, searchOnly]).size).toBe(3);
+    await stopRunners(sandbox, searchOnly);
+    expect(calls.sort()).toEqual([
+      `full warm-${searchOnly} /stop`,
+      `small warm-${searchOnly} /stop`,
+    ]);
+    calls.length = 0;
+    for (const [name, kind, command, memory] of [
+      ["reader", "run", "cat", 6144],
+      ["build", "run", "cargo", 12288],
+      ["analysis", "graph", "cat", 12288],
+    ] as const) {
+      await createJob(
+        sandbox,
+        id,
+        name,
+        kind,
+        [command],
+        "head",
+        s.snapshot_id,
+        1,
+        undefined,
+        undefined,
+        params.small_warm,
+      );
+      const payload = await new Store(sandbox).get<any>(
+        `reviews/${id}/jobs/${name}/1/payload.json`,
+      );
+      expect(payload.limits).toMatchObject({ memory_mb: memory, cpu: 4 });
+      expect(!!jobs.at(-1).small_warm).toBe(kind === "run");
+    }
+    await createJob(
+      sandbox,
+      after,
+      "after",
+      "run",
+      ["cat"],
+      "head",
+      s.snapshot_id,
+      1,
+      undefined,
+      undefined,
+      full.small_warm,
+    );
+    const afterJob = jobs.at(-1);
+    expect(afterJob.small_warm).toBeUndefined();
+    const payload = await new Store(sandbox).get<any>(
+      `reviews/${after}/jobs/after/1/payload.json`,
+    );
+    expect(payload.limits).toMatchObject({ memory_mb: 12288, cpu: 4 });
+    let acked = 0;
+    await worker.queue(
+      {
+        messages: [jobs[0], afterJob].map((body) => ({
+          body,
+          attempts: 1,
+          ack() {
+            acked++;
+          },
+          retry() {},
+        })),
+      } as any,
+      sandbox,
+    );
+    expect(acked).toBe(2);
+    expect(calls).toEqual([
+      `small warm-${id} /execute-warm`,
+      `full warm-${after} /execute-warm`,
+    ]);
+    await stopRunners(sandbox, id);
+    expect(calls.slice(2).sort()).toEqual([
+      `full warm-${id} /stop`,
+      `small warm-${id} /stop`,
+    ]);
+  });
   it("withdraws a cancelled review's job on delivery without starting it", async () => {
     const id = await createReview();
     await createJob(runtime, id, "idle", "run", ["true"], "head", snapshotId);
