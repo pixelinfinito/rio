@@ -411,9 +411,12 @@ submission and carries that decision through Workflow replays and queued jobs.
 Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
 
 - Selected reviews start searches on a container with 6 GiB, four vCPUs
-  and 20 GB disk. Simple readers such as `cat` and `wc` can share it when
-  their job requests at most 6 GiB. The four search slots, two command slots
-  and three-minute idle timeout are unchanged.
+  and 20 GB disk. Before a switch to 12 GiB, a `run` job can share this
+  container only if it invokes an allowed reader directly (for example,
+  `cat` or `/usr/bin/wc`) and requests at most 6 GiB. Rio sets that limit
+  for these readers. A shell wrapper such as `sh -c 'cat file'` goes to
+  12 GiB. The four search slots, two command slots and three-minute idle
+  timeout are unchanged.
 - An interpreter, build or other unrecognized command moves the rest of that
   review to 12 GiB. A failure to launch the smaller sandbox can also trigger
   this switch. An already extracted version may need another transfer on the
@@ -431,9 +434,11 @@ with a CLI that supports the v2 migration. Even at zero, the CLI prepares the
 digest-pinned runner image before uploading the Worker. Keep that image
 available in the Cloudflare registry. If image preparation fails, the previous
 percentage remains active. Restore access to the image or wait for the service
-to recover, then retry and verify the deployed `WARM_SANDBOX_PERCENT` value.
-Existing reviews keep their assignment, so retain both applications and their
-namespaces while those reviews finish.
+to recover, then retry. In the Cloudflare dashboard, open **Workers & Pages**,
+select the deployed Worker and go to **Settings → Variables and Secrets**.
+Confirm that `WARM_SANDBOX_PERCENT` is `0`. Existing reviews keep their
+assignment, so retain both applications and their namespaces while those
+reviews finish.
 
 To compare the two memory limits locally on Linux with Docker and cgroup v2,
 run `RIO_RUNNER_IMAGE=rio-runner:0.3.0 python3 worker/runner/bench_warm.py`

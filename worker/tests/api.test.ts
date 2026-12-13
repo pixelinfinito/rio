@@ -599,6 +599,7 @@ describe("Worker API and storage", () => {
     expect(full.small_warm).toBeUndefined();
     // Search-only reviews have no run job row to identify the warm object.
     const searchOnly = await submit();
+    expect(new Set([id, after, searchOnly]).size).toBe(3);
     await stopRunners(sandbox, searchOnly);
     expect(calls.sort()).toEqual([
       `full warm-${searchOnly} /stop`,

@@ -2444,13 +2444,24 @@ fn warm_application_exists(apps: &[Value], name: &str, namespace: &str) -> Resul
     for app in apps {
         let named = app["name"] == name;
         let bound = app["durable_objects"]["namespace_id"] == namespace;
-        if named || bound {
-            ensure!(
-                named && bound && app["scheduling_policy"] == "durable_object",
-                "warm sandbox application name, namespace or scheduling policy mismatch"
-            );
-            found = true;
+        if !named && !bound {
+            continue;
         }
+        let app_name = app["name"].as_str().unwrap_or("<unnamed>");
+        let id = app["id"].as_str().unwrap_or("<unknown>");
+        ensure!(
+            named,
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting name, expected {name:?}"
+        );
+        ensure!(
+            bound,
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting durable_objects.namespace_id, expected {namespace:?}"
+        );
+        ensure!(
+            app["scheduling_policy"] == "durable_object",
+            "warm sandbox application {app_name:?} (ID {id:?}) has a conflicting scheduling_policy, expected durable_object"
+        );
+        found = true;
     }
     Ok(found)
 }
@@ -2645,18 +2656,31 @@ mod tests {
         assert!(exists(std::slice::from_ref(&app)).unwrap());
         let mut distinct = app.clone();
         distinct["id"] = json!("other-app-id");
-        assert!(exists(&[distinct]).unwrap());
-        for (field, value) in [
-            ("name", json!("another-app")),
+        assert!(exists(std::slice::from_ref(&distinct)).unwrap());
+        assert!(!exists(&[json!({"name":"unrelated","scheduling_policy":"default"})]).unwrap());
+        for (field, value, reason) in [
+            ("name", json!("another-app"), "conflicting name"),
             (
                 "durable_objects",
                 json!({"namespace_id":"another-namespace"}),
+                "conflicting durable_objects.namespace_id",
             ),
-            ("scheduling_policy", json!("default")),
+            (
+                "scheduling_policy",
+                json!("default"),
+                "conflicting scheduling_policy",
+            ),
         ] {
-            let mut conflicting = app.clone();
+            let mut conflicting = distinct.clone();
             conflicting[field] = value;
-            assert!(exists(&[app.clone(), conflicting]).is_err());
+            conflicting["configuration"] = json!({"env": "private-value"});
+            let err = exists(&[app.clone(), conflicting.clone()])
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(conflicting["name"].as_str().unwrap()), "{err}");
+            assert!(err.contains("other-app-id"), "{err}");
+            assert!(err.contains(reason), "{err}");
+            assert!(!err.contains("private-value"));
         }
     }
     #[tokio::test]
