@@ -2629,7 +2629,7 @@ mod tests {
     }
     #[tokio::test]
     async fn warm_upgrade_and_rollback_leave_the_original_fleet_and_observability_intact() {
-        for (tag, percent) in [("v1", Some(5)), ("v2", None)] {
+        for (tag, percent, expected_text) in [("v1", Some(5), "5"), ("v2", None, "0")] {
             let account = "b".repeat(32);
             let image = format!(
                 "registry.cloudflare.com/{account}/rio-runner@sha256:{}",
@@ -2717,8 +2717,7 @@ mod tests {
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|b| b["name"] == "WARM_SANDBOX_PERCENT"
-                        && b["text"] == percent.unwrap_or_default().to_string())
+                    .any(|b| b["name"] == "WARM_SANDBOX_PERCENT" && b["text"] == expected_text)
             );
             let writes: Vec<_> = requests
                 .iter()
