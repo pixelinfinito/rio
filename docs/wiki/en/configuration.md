@@ -36,6 +36,8 @@ Run `rio doctor --format json` to see effective values and their sources. Matchi
 
 `RIO_TUI=0`, `RIO_ASCII=1` and `NO_COLOR` control presentation. `RIO_API_TOKEN` supplies endpoint authentication. Provider keys and deployment tokens use their documented private environment/secret-store inputs; [hosting](hosting.md) explains setup. `[deployment]` stores replayable choices and `[github_app]` stores App identifiers. These are distinct from repository review policy.
 
+For Cloudflare Sandbox, the optional `deployment.warm_sandbox_percent` setting selects a percentage of eligible new reviews. Use an integer from 0 to 100. Omit the setting on a new installation to keep only the default application. See [hosting](hosting.md) for setup and rollback.
+
 ## Expected results
 
 Doctor names the selected source of each effective value. Cache retention changes apply to pruning; disabling raw output does not erase source snapshots or old artifacts automatically.

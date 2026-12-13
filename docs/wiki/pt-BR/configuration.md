@@ -36,6 +36,8 @@ Execute `rio doctor --format json` para ver valores efetivos e origens. Opções
 
 `RIO_TUI=0`, `RIO_ASCII=1` e `NO_COLOR` controlam a apresentação. `RIO_API_TOKEN` fornece autenticação do endpoint. Chaves de provedores e tokens de implantação usam as entradas privadas documentadas; [hospedagem](hosting.md) explica a configuração. `[deployment]` guarda escolhas reutilizáveis e `[github_app]`, identificadores do App. Isso é separado da política de revisão do repositório.
 
+No Cloudflare Sandbox, a opção `deployment.warm_sandbox_percent` seleciona uma porcentagem das novas revisões elegíveis. Use um número inteiro de 0 a 100. Em uma instalação nova, omita a opção para manter apenas a aplicação padrão. Veja como configurar e reverter a mudança em [hospedagem](hosting.md).
+
 ## Resultados esperados
 
 O diagnóstico identifica a origem de cada valor efetivo. Limites de retenção afetam a limpeza; desativar saída bruta não apaga automaticamente snapshots de código ou artefatos antigos.

@@ -273,10 +273,10 @@
       "screenshots": [],
       "kind": "guide",
       "translation_review": {
-        "en": "1c120708a99757dd3eb7c908fda163d7439972ff4041798050a9fc753011cb27",
-        "pt-BR": "f4f8529fa98ad5a53bd2752890341fc58ea49dd78d2806ab62a9941cc01f48ec"
+        "en": "369f009eebc98acc2001ff574c3b5a8b391a84e41afda783c995903c4a58d6f1",
+        "pt-BR": "0e69392ded228bf135bcbab07b837c81a5fc7bbffc1d6cd88376254316c37dab"
       },
-      "source_review": "8484fa290e275218c9d33225c06fa8b29689590d05a596285e7f204ec393953b"
+      "source_review": "76a763f2b4ff4d437a4e372ee737153cda0bd964c1481b91ae7aaadf83eebaa1"
     },
     {
       "id": "hosting",
@@ -314,10 +314,10 @@
       ],
       "kind": "guide",
       "translation_review": {
-        "en": "45fad370a5b1cc2a19d0e062875993e8378855ee785d93f8b8d8c7a29b064e6b",
-        "pt-BR": "517e4079955cef611f369659cea0ab6e239eaf73e139d8d8295cb48ce83c38a1"
+        "en": "42212b782f43fcfafb94b559345f8362961adee267e25bc7c61e1752aba14433",
+        "pt-BR": "628070a42bf324357d0c61b0ed7cf180a84c90766d5f846ac3594349310053de"
       },
-      "source_review": "705e17247e9eb23f854781da32f7d0c995d0c950dbf29b54218754763d9b25ca"
+      "source_review": "166e8fcfffbc088d48fd1ca11d50c3c02d4ce02960e935e2dc609fa44086ebf1"
     },
     {
       "id": "providers",
@@ -353,7 +353,7 @@
         "en": "22fae9bbcf2f0c2dfc6ec35c4622701dad406922945fe119575c8cabea189ac4",
         "pt-BR": "0af7f6c379473ce192b0d2fcde42ec342810cca95ed15e96ad6f1255a0c7abc7"
       },
-      "source_review": "7d10f11d817f094327ef73b843cc9872f594c00daeb1f943b01bd73f9b18048f"
+      "source_review": "64f340abb40b60106826ff72adf0606b82bef5c6ce10062a18e5258efded1ca6"
     },
     {
       "id": "budgets",

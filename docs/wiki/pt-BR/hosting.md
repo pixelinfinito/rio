@@ -38,6 +38,14 @@ rio review --profile rio/openrouter --preset standard
 - Inspecione o plano offline sem alterações com `rio deploy --dry-run`.
 - Para um runner Docker operado por você, passe `rio init --runner self-hosted --account ACCOUNT_ID`.
 
+### Teste um sandbox menor com reutilização do contêiner
+
+A Cloudflare cobra pela memória alocada ao contêiner. Para testar 6 GiB com as mesmas quatro CPUs, adicione `warm_sandbox_percent = 0` à seção `[deployment]` existente no `config.toml` do usuário e execute `rio deploy`. Isso cria uma aplicação separada sem tráfego. A conta precisa ter acesso ao agendamento por Durable Object e à preparação de imagens da Cloudflare.
+
+Defina `warm_sandbox_percent = 5` e implante novamente para selecionar 5% das novas revisões elegíveis. Cada árvore pode ter até 30.000 caminhos e 448 MiB. Buscas e comandos simples de leitura de arquivos podem usar o contêiner menor. Uma compilação, um interpretador ou outro comando não reconhecido transfere a revisão para 12 GiB e pode exigir outra transferência dos arquivos. Compare os gastos com memória, a duração das revisões e a cobertura das verificações antes de aumentar o tráfego.
+
+Para interromper novas atribuições, volte o valor para zero e execute `rio deploy`. Mantenha as duas aplicações disponíveis até que as revisões em andamento terminem. Consulte os limites e o monitoramento no [guia de reutilização de contêineres](../../cloudflare.md#optional-smaller-warm-containers).
+
 ### Escolha os modelos de revisão e verificação
 
 Durante a configuração, o Rio pergunta quais modelos revisam e verificam:
