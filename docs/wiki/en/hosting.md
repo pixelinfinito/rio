@@ -44,7 +44,7 @@ Cloudflare charges for allocated container memory. To test 6 GiB with the same f
 
 Set `warm_sandbox_percent = 5` and redeploy to sample 5% of eligible new reviews. Each tree must fit within 30,000 paths and 448 MiB. Searches and simple file readers can use the smaller container. A build, interpreter or other unfamiliar command moves the review to 12 GiB and can require another transfer. Compare memory charges, review duration and completeness before increasing traffic.
 
-To stop new assignments, set the value back to zero and run `rio deploy`. Keep both applications available until active reviews finish. See the [warm container guide](../../cloudflare.md#optional-smaller-warm-containers) for limits and monitoring.
+To stop new assignments, set the value back to zero and run `rio deploy` with a CLI that supports the v2 migration. Even at zero, deployment needs the digest-pinned runner image in the Cloudflare registry and a working image preparation service. If preparation fails, the previous percentage stays active. Keep both applications available until active reviews finish. See the [warm container guide](../../cloudflare.md#optional-smaller-warm-containers) for limits and monitoring.
 
 ### Choose reviewing and verifying models
 

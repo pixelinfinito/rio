@@ -2046,7 +2046,7 @@ impl Deployer {
         if warm {
             let percent = self.deployment.warm_sandbox_percent.unwrap_or_default();
             return Ok(Outcome::Done(format!(
-                "{SANDBOX_INSTANCE} · 6 GiB warm canary {percent}%"
+                "{SANDBOX_INSTANCE} · warm canary configured for {percent}% of eligible reviews"
             )));
         }
         Ok(Outcome::Done(format!("{SANDBOX_INSTANCE} · rolling")))
@@ -2417,35 +2417,42 @@ async fn configure_container(
                     && n["dispatch_namespace"].is_null()
             })
             .context("deployed WarmSandbox namespace missing")?;
-        let id = string(ns, "id")?;
+        let warm_namespace = string(ns, "id")?;
         ensure!(
-            id != namespace_id,
+            warm_namespace != namespace_id,
             "warm sandbox must have a separate namespace"
         );
-        if let Some(app) = apps
-            .iter()
-            .find(|a| a["name"] == warm_name || a["durable_objects"]["namespace_id"] == id)
-        {
-            ensure!(
-                app["name"] == warm_name
-                    && app["id"] == id
-                    && app["durable_objects"]["namespace_id"] == id
-                    && app["scheduling_policy"] == "durable_object",
-                "warm sandbox application name, namespace or scheduling policy mismatch"
-            );
-        } else {
+        if !warm_application_exists(&apps, &warm_name, warm_namespace)? {
             cf.request(
                 Method::POST,
                 &path,
                 Some(json!({
                     "name":warm_name, "scheduling_policy":"durable_object",
-                    "durable_objects":{"namespace_id":id}
+                    "durable_objects":{"namespace_id":warm_namespace}
                 })),
             )
             .await?;
         }
     }
     Ok(())
+}
+
+/// An application from the account list is identified by its name and explicit
+/// namespace binding. Its own ID is not needed to reuse it without a write.
+fn warm_application_exists(apps: &[Value], name: &str, namespace: &str) -> Result<bool> {
+    let mut found = false;
+    for app in apps {
+        let named = app["name"] == name;
+        let bound = app["durable_objects"]["namespace_id"] == namespace;
+        if named || bound {
+            ensure!(
+                named && bound && app["scheduling_policy"] == "durable_object",
+                "warm sandbox application name, namespace or scheduling policy mismatch"
+            );
+            found = true;
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -2627,6 +2634,31 @@ mod tests {
                 .any(|b| b["name"] == "WARM_SANDBOX_PERCENT" && b["text"] == "0")
         );
     }
+    #[test]
+    fn warm_application_matches_the_binding_and_rejects_name_namespace_or_policy_conflicts() {
+        let exists = |apps: &[Value]| warm_application_exists(apps, "rio-warm-sandbox", "ns");
+        let app = json!({
+            "id": "ns", "name": "rio-warm-sandbox", "scheduling_policy": "durable_object",
+            "durable_objects": {"namespace_id": "ns"}
+        });
+        assert!(!exists(&[]).unwrap());
+        assert!(exists(std::slice::from_ref(&app)).unwrap());
+        let mut distinct = app.clone();
+        distinct["id"] = json!("other-app-id");
+        assert!(exists(&[distinct]).unwrap());
+        for (field, value) in [
+            ("name", json!("another-app")),
+            (
+                "durable_objects",
+                json!({"namespace_id":"another-namespace"}),
+            ),
+            ("scheduling_policy", json!("default")),
+        ] {
+            let mut conflicting = app.clone();
+            conflicting[field] = value;
+            assert!(exists(&[app.clone(), conflicting]).is_err());
+        }
+    }
     #[tokio::test]
     async fn warm_upgrade_and_rollback_leave_the_original_fleet_and_observability_intact() {
         for (tag, percent, expected_text) in [("v1", Some(5), "5"), ("v2", None, "0")] {
@@ -2668,7 +2700,7 @@ mod tests {
                         "durable_objects":{"namespace_id":"original"}}),
                         ];
                         if tag == "v2" {
-                            apps.push(json!({"id":"new","name":"rio-warm-sandbox","scheduling_policy":"durable_object",
+                            apps.push(json!({"id":"warm-app","name":"rio-warm-sandbox","scheduling_policy":"durable_object",
                             "durable_objects":{"namespace_id":"new"}}));
                         }
                         return Some(json!(apps));

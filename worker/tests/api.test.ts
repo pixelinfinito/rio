@@ -563,7 +563,7 @@ describe("Worker API and storage", () => {
         },
       }),
     });
-    let params: any;
+    const assignments = new Map<string, { small_warm?: true }>();
     const sandbox = {
       ...runtime,
       RUNNER_BACKEND: "sandbox",
@@ -573,25 +573,36 @@ describe("Worker API and storage", () => {
       REVIEWS: {
         ...fakeWorkflow,
         async create(req: any) {
-          params = req.params;
+          assignments.set(req.id, req.params);
         },
       },
     } as unknown as Env;
     const uploaded = await upload();
     const s = submission();
     s.snapshot_id = ((await uploaded.json()) as any).id;
-    const res = await app.request(
-      "https://rio.test/v1/reviews",
-      { method: "POST", headers: owner, body: JSON.stringify(s) },
-      sandbox,
-    );
-    const { id } = (await res.json()) as any;
+    const submit = async () => {
+      const res = await app.request(
+        "https://rio.test/v1/reviews",
+        { method: "POST", headers: owner, body: JSON.stringify(s) },
+        sandbox,
+      );
+      expect(res.status).toBe(202);
+      return ((await res.json()) as { id: string }).id;
+    };
+    const id = await submit();
+    const params = assignments.get(id)!;
     expect(params).toMatchObject({ review_id: id, small_warm: true });
     sandbox.WARM_SANDBOX_PERCENT = "0";
-    await stopRunners(sandbox, id);
+    const after = await submit();
+    const full = assignments.get(after)!;
+    expect(full).toMatchObject({ review_id: after });
+    expect(full.small_warm).toBeUndefined();
+    // Search-only reviews have no run job row to identify the warm object.
+    const searchOnly = await submit();
+    await stopRunners(sandbox, searchOnly);
     expect(calls.sort()).toEqual([
-      `full warm-${id} /stop`,
-      `small warm-${id} /stop`,
+      `full warm-${searchOnly} /stop`,
+      `small warm-${searchOnly} /stop`,
     ]);
     calls.length = 0;
     for (const [name, kind, command, memory] of [
@@ -618,26 +629,46 @@ describe("Worker API and storage", () => {
       expect(payload.limits).toMatchObject({ memory_mb: memory, cpu: 4 });
       expect(!!jobs.at(-1).small_warm).toBe(kind === "run");
     }
-    let acked = false;
+    await createJob(
+      sandbox,
+      after,
+      "after",
+      "run",
+      ["cat"],
+      "head",
+      s.snapshot_id,
+      1,
+      undefined,
+      undefined,
+      full.small_warm,
+    );
+    const afterJob = jobs.at(-1);
+    expect(afterJob.small_warm).toBeUndefined();
+    const payload = await new Store(sandbox).get<any>(
+      `reviews/${after}/jobs/after/1/payload.json`,
+    );
+    expect(payload.limits).toMatchObject({ memory_mb: 12288, cpu: 4 });
+    let acked = 0;
     await worker.queue(
       {
-        messages: [
-          {
-            body: jobs[0],
-            attempts: 1,
-            ack() {
-              acked = true;
-            },
-            retry() {},
+        messages: [jobs[0], afterJob].map((body) => ({
+          body,
+          attempts: 1,
+          ack() {
+            acked++;
           },
-        ],
+          retry() {},
+        })),
       } as any,
       sandbox,
     );
-    expect(acked).toBe(true);
-    expect(calls).toEqual([`small warm-${id} /execute-warm`]);
+    expect(acked).toBe(2);
+    expect(calls).toEqual([
+      `small warm-${id} /execute-warm`,
+      `full warm-${after} /execute-warm`,
+    ]);
     await stopRunners(sandbox, id);
-    expect(calls.slice(1).sort()).toEqual([
+    expect(calls.slice(2).sort()).toEqual([
       `full warm-${id} /stop`,
       `small warm-${id} /stop`,
     ]);

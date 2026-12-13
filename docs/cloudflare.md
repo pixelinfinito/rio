@@ -410,9 +410,10 @@ are integers from 0 through 100. Rio samples the server-generated review ID at
 submission and carries that decision through Workflow replays and queued jobs.
 Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
 
-- Selected searches and simple file readers such as `cat` and `wc` use 6 GiB,
-  four vCPUs and 20 GB disk. The four search slots, two command slots and
-  three-minute idle timeout are unchanged.
+- Selected reviews start searches on a container with 6 GiB, four vCPUs
+  and 20 GB disk. Simple readers such as `cat` and `wc` can share it when
+  their job requests at most 6 GiB. The four search slots, two command slots
+  and three-minute idle timeout are unchanged.
 - An interpreter, build or other unrecognized command moves the rest of that
   review to 12 GiB. A failure to launch the smaller sandbox can also trigger
   this switch. An already extracted version may need another transfer on the
@@ -423,9 +424,16 @@ Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
 Check the Worker log events `warm sandbox hydrated` and `warm sandbox promoted`
 by review ID. Compare billed GiB-seconds, observed memory peaks, median and p95
 elapsed times, repeat transfers, missing results and incomplete reviews against
-similar full-size reviews before expanding. To roll back, set the percentage to
-zero and redeploy with a v2-capable CLI. Existing reviews keep their assignment.
-Keep the namespace and the application available while they drain.
+similar full-size reviews before expanding.
+
+To stop new assignments, set `warm_sandbox_percent = 0` and run `rio deploy`
+with a CLI that supports the v2 migration. Even at zero, the CLI prepares the
+digest-pinned runner image before uploading the Worker. Keep that image
+available in the Cloudflare registry. If image preparation fails, the previous
+percentage remains active. Restore access to the image or wait for the service
+to recover, then retry and verify the deployed `WARM_SANDBOX_PERCENT` value.
+Existing reviews keep their assignment, so retain both applications and their
+namespaces while those reviews finish.
 
 To compare the two memory limits locally on Linux with Docker and cgroup v2,
 run `RIO_RUNNER_IMAGE=rio-runner:0.3.0 python3 worker/runner/bench_warm.py`

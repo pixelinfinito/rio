@@ -346,7 +346,50 @@ it.each(["start", "exec", "missing image"])(
   },
 );
 
-it("drains active readers on promotion, never replays a timeout and blocks late requests after stop", async () => {
+it("finishes an active search before retiring the small container on promotion", async () => {
+  const { request, container, calls, legacy } = tier();
+  await request("search-warm", search);
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const exec = container.exec.bind(container);
+  vi.spyOn(container, "exec").mockImplementationOnce(async (args, options) => {
+    const proc = await exec(args, options);
+    return {
+      ...proc,
+      async output() {
+        started.resolve();
+        await finish.promise;
+        return proc.output();
+      },
+    };
+  });
+  const pending = request("search-warm", search);
+  await started.promise;
+  expect(
+    await request("execute-warm", { ...job, command: ["cargo", "test"] }),
+  ).toEqual({ legacy: true });
+  expect(container.running).toBe(true);
+  finish.resolve();
+  expect(await pending).toEqual({ outcome: "ok", results: [] });
+  expect(container.running).toBe(false);
+  expect(calls).toEqual(["hydrate", "search-cached", "search-cached"]);
+  expect(legacy).toHaveBeenCalledOnce();
+  expect(await request("search-warm", search)).toEqual({ legacy: true });
+});
+
+it("sends a reader that requests more than 6 GiB directly to the full runner", async () => {
+  const { request, start, legacy } = tier();
+  const reader = {
+    ...job,
+    command: ["wc", "src/a"],
+    limits: { ...job.limits, memory_mb: 6145 },
+  };
+  expect(await request("execute-warm", reader)).toEqual({ legacy: true });
+  expect(start).not.toHaveBeenCalled();
+  expect(legacy).toHaveBeenCalledOnce();
+});
+
+it("never replays a transfer timeout during promotion and blocks late requests after stop", async () => {
   const { request, container, ready, legacy, evict } = tier();
   container.slow = true;
   const pending = request("search-warm", search);
