@@ -421,9 +421,12 @@ Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
   JSON or TOML file inspections can also stay on 6 GiB. Rio looks for an
   import, a file read and a parser call in at most 2,048 characters with
   no extra arguments. This estimates resource use and grants no permissions.
-  The small runner requires `/usr/bin/prlimit` in the image. It limits each
-  such Python command to 1.5 GiB of address space and one task. A command
-  that exceeds those limits can fail. The report keeps the original command.
+  The runner image includes `/usr/bin/prlimit` from `util-linux`. On the
+  smaller tier it caps each Python inspection at 1.5 GiB of address space.
+  Linux counts tasks for the real user ID when enforcing `RLIMIT_NPROC`.
+  Both command slots can run concurrently, but each inspection runs with
+  `--nproc=1:1` and cannot start a child process or thread. Attempts can
+  fail with `EAGAIN`. The report keeps the original command.
 - A script, test suite, build or other unrecognized command moves the rest of
   that review to 12 GiB. A failure to launch the smaller sandbox can also trigger
   this switch. An already extracted version may need another transfer on the

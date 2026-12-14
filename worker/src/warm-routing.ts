@@ -72,8 +72,9 @@ export function smallWarmCommand(command: string[]): boolean {
   );
 }
 
-// Bound each of the two command slots to 1.5 GiB of address space and one
-// process. The other 3 GiB cover the cache, searches and executor overhead.
+// Cap address space at 1.5 GiB per Python reader. RLIMIT_NPROC counts tasks
+// for the real UID. Each reader inherits the limit and cannot fork or start
+// threads. The executor itself remains free to launch both slots.
 // Apply only inside the small sandbox. The queued argv and audit stay intact.
 export function smallWarmArgv(command: string[]): string[] {
   if (!inlineReader(command)) return command;
