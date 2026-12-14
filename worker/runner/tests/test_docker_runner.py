@@ -31,6 +31,32 @@ def executor_input(job, trees, links=None):
 
 @unittest.skipUnless(os.getenv('RIO_TEST_DOCKER') == '1', 'set RIO_TEST_DOCKER=1 with a built runner image and binary')
 class DockerRunner(unittest.TestCase):
+    def test_warm_python_reads_cached_files_with_hard_limits(self):
+        from worker.runner.bench_warm import bounded_argv
+        reader = ['python3', '-c', '''import json
+print(json.load(open("data.json"))["value"])
+print(open("/proc/self/limits").read())''']
+        job = self.job(bounded_argv(reader))
+        job['limits']['memory_mb'] = 6144
+        name = subprocess.check_output([
+            'docker', 'run', '-d', '--rm', '--network', 'none', '--cap-drop', 'ALL',
+            '--memory', '6g', IMAGE, '/bin/sleep', '60',
+        ], text=True).strip()
+        try:
+            execute = ['docker', 'exec', '-i', name, '/usr/bin/python3', '/opt/rio/execute.py']
+            archive = executor_input(job, {'head': {'data.json': (b'{"value": 42}', 0o644)}})
+            hydrated = subprocess.check_output([*execute, 'hydrate'], input=archive, timeout=15)
+            self.assertTrue(json.loads(hydrated)['hydrated'])
+            raw = subprocess.check_output([*execute, 'run-cached'], input=json.dumps(job).encode() + b'\n', timeout=15)
+            result = json.loads(raw)
+            self.assertEqual(result['exit_code'], 0, result['stderr'])
+            self.assertTrue(result['cache_hit'])
+            self.assertEqual(result['stdout'].splitlines()[0], '42')
+            self.assertRegex(result['stdout'], r'Max address space\s+1610612736\s+1610612736\s+bytes')
+            self.assertRegex(result['stdout'], r'Max processes\s+1\s+1\s+processes')
+        finally:
+            subprocess.run(['docker', 'rm', '-f', name], capture_output=True, timeout=10)
+
     def test_graph_and_fork_static_analysis_use_the_trusted_rust_engine(self):
         image = IMAGE
         trees = {'base': {'app.py': (b'def result():\n    return 0\n', 0o644)},

@@ -14,7 +14,11 @@ import {
   snapshotFor,
   transferMs,
 } from "./archive";
-import { SMALL_WARM_MIB, smallWarmCommand } from "./warm-routing";
+import {
+  SMALL_WARM_MIB,
+  smallWarmArgv,
+  smallWarmCommand,
+} from "./warm-routing";
 import { SandboxQa } from "./qa-sandbox";
 /** A job stopped at its deadline: a result, so the queue never redelivers it. */
 export function timedOut(
@@ -73,6 +77,14 @@ export interface WarmSearchRequest {
   scoped: boolean;
 }
 
+type WarmTree = Pick<Execution, "review_id" | "snapshot_id" | "version">;
+const warmKey = (job: WarmTree) =>
+  `${job.review_id}:${job.snapshot_id}:${job.version}`;
+const readyKey = (version: Version) => `warm-ready:${version}`;
+// Only WarmSession forwards requests with this internal header. Keep the
+// original cohort after promotion, even when the configured percentage moves.
+const CANARY_HEADER = "rio-warm-canary";
+
 export class Sandbox extends DurableObject<Env> {
   private qaStart?: Promise<void>;
   private runner = new SandboxRunner(this.ctx, this.env);
@@ -87,6 +99,8 @@ export class Sandbox extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const pathname = new URL(request.url).pathname;
     if (pathname === "/stop") return Response.json(await this.runner.stop());
+    if (request.headers.get(CANARY_HEADER) === "1")
+      this.runner.enableWarmRecovery();
     if (pathname === "/search-warm") {
       await this.ctx.storage?.put("mode", "warm");
       const req: WarmSearchRequest = await request.json();
@@ -188,7 +202,11 @@ export class WarmSession {
     const full = this.env.SANDBOX;
     return full
       .get(full.idFromName(`warm-${body.review_id}`))
-      .fetch(request.url, { method: "POST", body: JSON.stringify(body) });
+      .fetch(request.url, {
+        method: "POST",
+        headers: { [CANARY_HEADER]: "1" },
+        body: JSON.stringify(body),
+      });
   }
 
   private async retire() {
@@ -208,7 +226,8 @@ export class SandboxRunner {
   private warmHalts = new Set<() => void>();
   /** The execution in flight for one-shot jobs: the object is one job attempt's. */
   private running?: Promise<ExecutionResult>;
-  private hydrated = new Set<string>();
+  private hydrated = new Map<Version, { key: string }>();
+  private hints?: DurableObjectStorage["kv"];
   private hydrating = new Map<string, Promise<number>>();
   // Optional searches may try again after an idle interval. A run may
   // always initiate a fresh transfer, and searches can join it immediately.
@@ -222,14 +241,77 @@ export class SandboxRunner {
       Partial<Pick<DurableObjectState, "storage">>,
     private env: Env,
     private smallWarm = false,
-  ) {}
+  ) {
+    if (smallWarm) this.enableWarmRecovery();
+  }
+
+  enableWarmRecovery() {
+    this.hints = this.ctx.storage?.kv;
+  }
+
+  private withHints<T>(
+    operation: (kv: DurableObjectStorage["kv"]) => T,
+    kv = this.hints,
+  ): T | undefined {
+    if (!kv) return;
+    try {
+      return operation(kv);
+    } catch {
+      // An optional cache write must not lose a command result or prevent
+      // container teardown. Fall back to the in-memory cache.
+      this.hints = undefined;
+      console.warn("warm sandbox cache hints unavailable");
+    }
+  }
+
+  // A Durable Object can be evicted while its container and extracted trees
+  // survive. Persist only two identity hints. The runner still checks its
+  // cache before serving a search or dispatching a command.
+  private cachedTree(job: WarmTree) {
+    if (!this.ctx.container?.running) return;
+    const key = warmKey(job);
+    const current = this.hydrated.get(job.version);
+    if (current?.key === key) return current;
+    if (this.withHints((kv) => kv.get(readyKey(job.version))) !== key) return;
+    const recovered = { key };
+    this.hydrated.set(job.version, recovered);
+    if (this.env.WARM_SANDBOX)
+      console.info("warm sandbox cache hint recovered", {
+        review_id: job.review_id,
+        version: job.version,
+        memory_mib: this.smallWarm ? SMALL_WARM_MIB : SANDBOX_MEMORY_MB,
+      });
+    return recovered;
+  }
+
+  private invalidate(
+    version: Version,
+    generation: { key: string } | undefined,
+  ) {
+    // A slow miss must not invalidate a newer refill by another reader.
+    if (!generation || this.hydrated.get(version) !== generation) return;
+    this.hydrated.delete(version);
+    this.withHints((kv) => kv.delete(readyKey(version)));
+  }
+
+  private clearTrees() {
+    this.hydrated.clear();
+    if (!this.hints && !this.env.WARM_SANDBOX) return;
+    // An alarm or stop can be the first request after eviction. Clear any
+    // surviving hints even if the new object hasn't seen a forwarded job.
+    this.withHints((kv) => {
+      for (const key of [readyKey("head"), readyKey("base")])
+        if (kv.get(key) !== undefined) kv.delete(key);
+    }, this.ctx.storage?.kv);
+  }
+
   async stop() {
     // The execution(s) in flight answer with `stopped` at once,
     // whatever the destroyed container's streams then do.
     this.stopped = true;
     this.halt?.();
     for (const h of [...this.warmHalts]) h();
-    this.hydrated.clear();
+    this.clearTrees();
     this.hydrating.clear();
     await this.ctx.storage?.deleteAlarm?.().catch(() => {});
     if (this.ctx.container?.running) await this.ctx.container.destroy();
@@ -237,7 +319,7 @@ export class SandboxRunner {
   }
   async onIdleAlarm() {
     if (this.warmHalts.size) return;
-    this.hydrated.clear();
+    this.clearTrees();
     this.hydrating.clear();
     if (this.ctx.container?.running) await this.ctx.container.destroy();
   }
@@ -289,7 +371,7 @@ export class SandboxRunner {
   private ensureWarmContainer() {
     const container = this.ctx.container!;
     if (!container.running) {
-      this.hydrated.clear();
+      this.clearTrees();
       const options = {
         enableInternet: false,
         entrypoint: ["/bin/sleep", String(WARM_CONTAINER_TTL_S)],
@@ -317,9 +399,8 @@ export class SandboxRunner {
     abort: AbortController,
     measured: Transfer,
   ): Promise<number> {
-    const key = `${job.snapshot_id}:${job.version}`;
-    if (this.ctx.container!.running && this.hydrated.has(key))
-      return Promise.resolve(0);
+    const key = warmKey(job);
+    if (this.cachedTree(job)) return Promise.resolve(0);
     // Join before consulting D1 or R2. Many voters can ask the same cold
     // container for different searches during a single archive transfer.
     const pending = this.hydrating.get(key);
@@ -377,7 +458,10 @@ export class SandboxRunner {
         );
       if (pipeErr instanceof Error) throw pipeErr;
       const res = JSON.parse(new TextDecoder().decode(output.stdout));
-      this.hydrated.add(key);
+      invariant(res.hydrated === true, "sandbox did not hydrate the tree");
+      if (this.stopped || abort.signal.aborted) throw new Error("stopped");
+      this.withHints((kv) => kv.put(readyKey(job.version), key));
+      this.hydrated.set(job.version, { key });
       this.searchRetryAt.delete(key);
       if (this.env.WARM_SANDBOX)
         console.info("warm sandbox hydrated", {
@@ -504,7 +588,7 @@ export class SandboxRunner {
         abort.signal.removeEventListener("abort", onParentAbort);
       }
     };
-    const versionKey = `${req.snapshot_id}:${req.version}`;
+    const versionKey = warmKey(req);
     const hydrate = () =>
       unlessStopped(
         this.ensureWarmHydrated(syntheticJob, abort, {
@@ -516,7 +600,7 @@ export class SandboxRunner {
     try {
       await this.ctx.storage?.deleteAlarm?.().catch(() => {});
       if (this.stopped) return { outcome: "stopped" };
-      if (!container.running || !this.hydrated.has(versionKey)) {
+      if (!this.cachedTree(req)) {
         // An optional search must not start a competing transfer of the
         // other version, or repeat a timeout on every tool turn. The caller
         // can search a narrow scope locally and refuses an unbounded scan.
@@ -530,11 +614,15 @@ export class SandboxRunner {
       }
       releaseSlot = await unlessStopped(this.acquireSearchSlot());
       if (this.stopped) return { outcome: "stopped" };
+      let generation = this.cachedTree(req);
       let result = await unlessStopped(execSearchOnce());
       if (result?.outcome === "cache_miss") {
-        this.hydrated.delete(versionKey);
+        this.invalidate(req.version, generation);
         await hydrate();
+        generation = this.cachedTree(req);
         result = await unlessStopped(execSearchOnce());
+        if (result?.outcome === "cache_miss")
+          this.invalidate(req.version, generation);
       }
       return result;
     } catch (error) {
@@ -579,7 +667,6 @@ export class SandboxRunner {
       return Promise.race([work, halted]);
     };
 
-    const versionKey = `${job.snapshot_id}:${job.version}`;
     const measured: Transfer = { bytes: 0, storage_ms: 0 };
     const hydrate = () =>
       unlessStopped(this.ensureWarmHydrated(job, abort, measured));
@@ -613,7 +700,7 @@ export class SandboxRunner {
           attempt: job.attempt,
           version: job.version,
           snapshot_id: job.snapshot_id,
-          command: job.command,
+          command: this.smallWarm ? smallWarmArgv(job.command) : job.command,
           limits: job.limits,
         });
         const writer = proc.stdin!.getWriter();
@@ -649,13 +736,17 @@ export class SandboxRunner {
       let extractMs = await hydrate();
       releaseSlot = await unlessStopped(this.acquireSlot());
       if (this.stopped) return stopped(job);
+      let generation = this.cachedTree(job);
       let result = await unlessStopped(execCachedOnce());
       if (result?.outcome === "cache_miss") {
-        this.hydrated.delete(versionKey);
+        this.invalidate(job.version, generation);
         extractMs += await hydrate();
+        generation = this.cachedTree(job);
         result = await unlessStopped(execCachedOnce());
       }
       if (this.stopped) return stopped(job);
+      if (result?.cache_tainted || result?.outcome === "cache_miss")
+        this.invalidate(job.version, generation);
       validateResult(result, job);
       result.timing = {
         ...result.timing,
