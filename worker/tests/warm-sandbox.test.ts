@@ -1,4 +1,8 @@
-import { env as testEnv } from "cloudflare:test";
+import {
+  env as testEnv,
+  evictDurableObject,
+  runInDurableObject,
+} from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   SandboxRunner,
@@ -6,7 +10,11 @@ import {
   WARM_IDLE_MS,
   type WarmSearchRequest,
 } from "../src/sandbox";
-import { smallWarmReview, smallWarmCommand } from "../src/warm-routing";
+import {
+  smallWarmReview,
+  smallWarmCommand,
+  smallWarmArgv,
+} from "../src/warm-routing";
 import { MemorySnapshot, StoredSnapshot } from "../src/snapshot";
 import type { Execution, Env } from "../src/types";
 
@@ -31,6 +39,11 @@ const job: Execution = {
   command: ["true"],
   limits: { wall_ms: 1000, memory_mb: 1024, cpu: 1, output_bytes: 65536 },
 };
+const reader = [
+  "python3",
+  "-c",
+  "import json; print(json.load(open('data.json')))",
+];
 
 function fixture() {
   vi.useFakeTimers();
@@ -47,10 +60,12 @@ function fixture() {
     DB: { prepare: () => ({ bind: () => ({ first }) }) },
   } as unknown as Env;
   const calls: string[] = [];
+  const commands: string[][] = [];
   const ready = Promise.withResolvers<void>();
   const container = {
     images: { runner: "pinned-image" },
     exitCode: 0,
+    tainted: false,
     running: false,
     slow: true,
     miss: false,
@@ -63,6 +78,7 @@ function fixture() {
     async exec(args: string[], options: { signal: AbortSignal }) {
       const name = args.at(-1)!;
       calls.push(name);
+      if (name === "hydrate") this.miss = false;
       const slow = name === "hydrate" && this.slow;
       const result =
         name === "hydrate"
@@ -76,6 +92,7 @@ function fixture() {
                   attempt: 1,
                   version: "head",
                   exit_code: this.exitCode,
+                  cache_tainted: this.tainted,
                   stdout: "",
                   stderr: "",
                   timed_out: false,
@@ -83,6 +100,12 @@ function fixture() {
                 };
       return {
         stdin: new WritableStream({
+          write(chunk) {
+            if (name === "run-cached")
+              commands.push(
+                JSON.parse(new TextDecoder().decode(chunk)).command,
+              );
+          },
           close() {
             if (slow) ready.resolve();
           },
@@ -109,6 +132,7 @@ function fixture() {
     container,
     ready: ready.promise,
     calls,
+    commands,
     open,
     first,
     warn,
@@ -264,6 +288,7 @@ function tier() {
       kv: {
         get: (k: string) => saved.get(k),
         put: (k: string, v: string) => saved.set(k, v),
+        delete: (k: string) => saved.delete(k),
       },
     },
   } as unknown as DurableObjectState;
@@ -291,12 +316,219 @@ function tier() {
     ...f,
     start,
     legacy,
+    saved,
+    ctx,
     request,
     evict: () => {
       object = new WarmSession(ctx, f.env);
     },
   };
 }
+
+it("recovers both tree hints after eviction on either tier without fetching the snapshot again", async () => {
+  for (const small of [false, true]) {
+    const { ctx, env, open, calls, saved, container } = tier();
+    const attach = () => {
+      const runner = new SandboxRunner(ctx, env, small);
+      if (!small) runner.enableWarmRecovery();
+      return runner;
+    };
+    await attach().searchWarm(search);
+    await attach().searchWarm({ ...search, version: "base" });
+    const result = await attach().runWarm(job);
+    expect(result.timing?.archive_bytes).toBe(0);
+    await attach().searchWarm({ ...search, version: "base" });
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(calls).toEqual([
+      "hydrate",
+      "search-cached",
+      "hydrate",
+      "search-cached",
+      "run-cached",
+      "search-cached",
+    ]);
+    expect(saved.size).toBe(2);
+    await attach().onIdleAlarm();
+    expect(saved.size).toBe(0);
+    expect(container.running).toBe(false);
+    await attach().searchWarm(search);
+    expect(open).toHaveBeenCalledTimes(3);
+    await attach().stop();
+    expect(saved.size).toBe(0);
+    vi.restoreAllMocks();
+  }
+});
+
+it("keeps normal full-size reviews outside the recovery experiment", async () => {
+  const { ctx, env, saved, open } = tier();
+  await new SandboxRunner(ctx, env).searchWarm(search);
+  expect(saved.size).toBe(0);
+  await new SandboxRunner(ctx, env).searchWarm(search);
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+it("recovers from SQLite across an actual Durable Object eviction", async () => {
+  const { env, container, open } = tier();
+  vi.useRealTimers();
+  const ns = (testEnv as { TEST_WARM_SANDBOX: DurableObjectNamespace })
+    .TEST_WARM_SANDBOX;
+  const sandbox = ns.get(ns.idFromName("warm-recovery"));
+  const read = () =>
+    runInDurableObject(sandbox, (_, { storage }) =>
+      new SandboxRunner(
+        { container: container as any, storage },
+        env,
+        true,
+      ).searchWarm(search),
+    );
+  expect(await read()).toMatchObject({ outcome: "ok" });
+  await evictDurableObject(sandbox);
+  expect(await read()).toMatchObject({ outcome: "ok" });
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it("never trusts an old hint for another snapshot, review or replacement container", async () => {
+  const { request, evict, calls, container } = tier();
+  await request("search-warm", search);
+  evict();
+  const changed = { ...search, snapshot_id: "b".repeat(64) };
+  await request("search-warm", changed);
+  evict();
+  const other = { ...changed, review_id: "different" };
+  await request("search-warm", other);
+  container.running = false;
+  evict();
+  await request("search-warm", other);
+  expect(calls.filter((x) => x === "hydrate")).toHaveLength(4);
+});
+
+it("coalesces stale disk misses after eviction and refills before executing a command", async () => {
+  const { request, evict, calls, container, open, legacy } = tier();
+  await request("search-warm", search);
+  evict();
+  container.miss = true;
+  const results = await Promise.all([
+    request("search-warm", search),
+    request("search-warm", search),
+  ]);
+  expect(results.every((r) => r.outcome === "ok")).toBe(true);
+  expect(open).toHaveBeenCalledTimes(2);
+  evict();
+  container.miss = true;
+  expect(await request("execute-warm", job)).toMatchObject({ exit_code: 0 });
+  expect(calls.slice(-3)).toEqual(["run-cached", "hydrate", "run-cached"]);
+  expect(open).toHaveBeenCalledTimes(3);
+  expect(legacy).not.toHaveBeenCalled();
+});
+
+it("preserves a newer refill when an earlier cache miss arrives late", async () => {
+  const { request, container, open, evict } = tier();
+  await request("search-warm", search);
+  evict();
+  container.miss = true;
+  const { started, finish } = delayNextOutput(container);
+  const delayed = request("search-warm", search);
+  await started.promise;
+  expect(await request("execute-warm", job)).toMatchObject({ exit_code: 0 });
+  finish.resolve();
+  expect(await delayed).toMatchObject({ outcome: "ok" });
+  evict();
+  await request("search-warm", search);
+  expect(open).toHaveBeenCalledTimes(2);
+});
+
+it("drops a tainted hint even on a nonzero exit without repeating the job", async () => {
+  const { request, container, calls, saved, evict } = tier();
+  container.tainted = true;
+  container.exitCode = 1;
+  expect(await request("execute-warm", job)).toMatchObject({ exit_code: 1 });
+  expect(saved.size).toBe(0);
+  evict();
+  await request("search-warm", search);
+  expect(calls).toEqual(["hydrate", "run-cached", "hydrate", "search-cached"]);
+});
+
+it("keeps command results and stops the container when hint deletion fails", async () => {
+  const { ctx, request, container, warn, calls } = tier();
+  await request("search-warm", search);
+  vi.spyOn(ctx.storage.kv, "delete").mockImplementation(() => {
+    throw new Error("unavailable");
+  });
+  container.tainted = true;
+  expect(await request("execute-warm", job)).toMatchObject({ exit_code: 0 });
+  expect(warn).toHaveBeenCalledWith("warm sandbox cache hints unavailable");
+  expect(calls).toEqual(["hydrate", "search-cached", "run-cached"]);
+  await request("stop");
+  expect(container.running).toBe(false);
+});
+
+it("sizes only short inline data inspections for bounded Python", () => {
+  expect(smallWarmCommand(reader)).toBe(true);
+  expect(
+    smallWarmCommand([
+      "/usr/bin/python3",
+      "-c",
+      "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('settings.toml').read_text()))",
+    ]),
+  ).toBe(true);
+  for (const cmd of [
+    ["python3", "-m", "unittest", "tests"],
+    ["python3", "script.py"],
+    ["python3", "-c", "import json; print(json.loads('[]'))"],
+    ["python3", "-c", "import pandas; " + reader[2]],
+    ["python3", "-c", reader[2] + "\nimport numpy"],
+    [
+      "python3",
+      "-c",
+      "import json, subprocess; subprocess.run(json.load(open('cmd')))",
+    ],
+    ["python3", "-c", reader[2].padEnd(2049)],
+    ["./python3", ...reader.slice(1)],
+    ["sh", "-c", ...reader],
+    [...reader, "extra"],
+  ])
+    expect(smallWarmCommand(cmd)).toBe(false);
+});
+
+it("bounds only small Python executions, without changing the job or retrying exits", async () => {
+  const { ctx, env, commands, request, legacy, container, evict, calls } =
+    tier();
+  const py = {
+    ...job,
+    command: reader,
+    limits: { ...job.limits, memory_mb: 6144 },
+  };
+  await request("search-warm", search);
+  evict();
+  container.exitCode = 1;
+  expect(await request("execute-warm", py)).toMatchObject({ exit_code: 1 });
+  expect(legacy).not.toHaveBeenCalled();
+  expect(calls).toEqual(["hydrate", "search-cached", "run-cached"]);
+  expect(commands).toEqual([
+    [
+      "/usr/bin/prlimit",
+      "--as=1610612736:1610612736",
+      "--nproc=1:1",
+      "--",
+      ...reader,
+    ],
+  ]);
+  expect(smallWarmArgv(reader)).toEqual(commands[0]);
+  expect(smallWarmArgv(["wc", "file"])).toEqual(["wc", "file"]);
+  const full = new SandboxRunner(ctx, env);
+  await full.runWarm(py);
+  expect(commands[1]).toEqual(reader);
+  expect(
+    await request("execute-warm", {
+      ...py,
+      limits: { ...py.limits, memory_mb: 12288 },
+    }),
+  ).toEqual({ legacy: true });
+  expect(JSON.parse(legacy.mock.calls[0][1].body as string).command).toEqual(
+    reader,
+  );
+  expect(legacy.mock.calls[0][1].headers).toEqual({ "rio-warm-canary": "1" });
+});
 
 it("retains the CPU, disk, network policy and shared versioned hydration at 6 GiB", async () => {
   const { start, request, calls, legacy, container } = tier();
@@ -346,9 +578,7 @@ it.each(["start", "exec", "missing image"])(
   },
 );
 
-it("finishes an active search before retiring the small container on promotion", async () => {
-  const { request, container, calls, legacy } = tier();
-  await request("search-warm", search);
+function delayNextOutput(container: ReturnType<typeof fixture>["container"]) {
   const started = Promise.withResolvers<void>();
   const finish = Promise.withResolvers<void>();
   const exec = container.exec.bind(container);
@@ -363,6 +593,13 @@ it("finishes an active search before retiring the small container on promotion",
       },
     };
   });
+  return { started, finish };
+}
+
+it("finishes an active search before retiring the small container on promotion", async () => {
+  const { request, container, calls, legacy } = tier();
+  await request("search-warm", search);
+  const { started, finish } = delayNextOutput(container);
   const pending = request("search-warm", search);
   await started.promise;
   expect(

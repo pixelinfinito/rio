@@ -417,15 +417,33 @@ Both sealed trees must have at most 30,000 paths and 448 MiB **each**.
   for these readers. A shell wrapper such as `sh -c 'cat file'` goes to
   12 GiB. The four search slots, two command slots and three-minute idle
   timeout are unchanged.
-- An interpreter, build or other unrecognized command moves the rest of that
-  review to 12 GiB. A failure to launch the smaller sandbox can also trigger
+- Short, direct `python3 -c` or `/usr/bin/python3 -c` commands that look like
+  JSON or TOML file inspections can also stay on 6 GiB. Rio looks for an
+  import, a file read and a parser call in at most 2,048 characters with
+  no extra arguments. This estimates resource use and grants no permissions.
+  The runner image includes `/usr/bin/prlimit` from `util-linux`. On the
+  smaller tier it caps each Python inspection at 1.5 GiB of address space.
+  Linux counts tasks for the real user ID when enforcing `RLIMIT_NPROC`.
+  Both command slots can run concurrently, but each inspection runs with
+  `--nproc=1:1` and cannot start a child process or thread. Attempts can
+  fail with `EAGAIN`. The report keeps the original command.
+- A script, test suite, build or other unrecognized command moves the rest of
+  that review to 12 GiB. A failure to launch the smaller sandbox can also trigger
   this switch. An already extracted version may need another transfer on the
   full runner. A timeout or nonzero command exit never triggers a size retry.
+- On either tier, a selected review can reuse an extracted tree when the
+  Durable Object restarts while its container is still running. SQLite stores
+  only the review and snapshot identity for each version. The runner checks
+  that the tree is ready. A miss before execution triggers one shared reload.
+  Idle shutdown and cancellation clear the hints.
 - Preparation, graph, checks, static analysis, QA and self-hosted execution keep
   their existing sizing. Cancellation and completion stop both warm tiers.
 
-Check the Worker log events `warm sandbox hydrated` and `warm sandbox promoted`
-by review ID. Compare billed GiB-seconds, observed memory peaks, median and p95
+Group the Worker log events `warm sandbox hydrated`, `warm sandbox cache hint recovered`
+and `warm sandbox promoted` by review ID. A recovered hint can still lead to
+a transfer if the runner reports a miss. For a run job, check `cache_hit`
+alongside `timing.archive_bytes` to confirm reuse without a transfer.
+Compare billed GiB-seconds, observed memory peaks, median and p95
 elapsed times, repeat transfers, missing results and incomplete reviews against
 similar full-size reviews before expanding.
 
@@ -442,7 +460,8 @@ reviews finish.
 
 To compare the two memory limits locally on Linux with Docker and cgroup v2,
 run `RIO_RUNNER_IMAGE=rio-runner:0.3.0 python3 worker/runner/bench_warm.py`
-from a checkout with a built image. The benchmark alternates sizes, checks
+from a checkout with a built image. Add `--python` with Node 26 installed
+to exercise bounded JSON inspections. The benchmark alternates sizes, checks
 normalized output and memory events, and reports timings. It excludes Cloudflare
 placement, network transfers and switching to the full runner.
 

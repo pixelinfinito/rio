@@ -32,13 +32,60 @@ export function smallWarmReview(
   );
 }
 
-// Only simple file readers from the runner's fixed PATH. An interpreter,
-// build, wrapper or repository executable can need the full 12 GiB even
-// for a tiny snapshot. This affects sizing only, never permission to run.
+// This is a sizing heuristic, not a permission check or a Python parser.
+// Short, direct JSON/TOML inspections are common during review. Keep modules,
+// scripts, wrappers and general-purpose interpreter jobs on the full tier.
+function inlineReader(command: string[]): boolean {
+  if (
+    command.length !== 3 ||
+    !/^(?:\/usr\/bin\/)?python3$/.test(command[0]) ||
+    command[1] !== "-c"
+  )
+    return false;
+  const code = command[2];
+  if (
+    code.length > 2048 ||
+    !/^\s*import\s/.test(code) ||
+    !/\b(?:json|tomllib)\.loads?\s*\(/.test(code) ||
+    !/\b(?:open|read_text|read_bytes)\s*\(/.test(code) ||
+    /\b(?:__import__|exec|eval)\b/.test(code)
+  )
+    return false;
+  // Keep unfamiliar dependencies and multiline imports on the full tier.
+  for (const [, names] of code.matchAll(/\bimport\s+([^;\n#]+)/g))
+    if (
+      !names
+        .split(",")
+        .every((name) =>
+          /^(?:json|tomllib|pathlib|collections|re|zlib)$/.test(name.trim()),
+        )
+    )
+      return false;
+  return true;
+}
+
 export function smallWarmCommand(command: string[]): boolean {
-  return /^(?:\/(?:usr\/)?bin\/)?(?:cat|wc|stat|pwd|true|false|readlink|sha256sum|sha1sum|md5sum)$/.test(
-    command[0],
+  return (
+    /^(?:\/(?:usr\/)?bin\/)?(?:cat|wc|stat|pwd|true|false|readlink|sha256sum|sha1sum|md5sum)$/.test(
+      command[0],
+    ) || inlineReader(command)
   );
+}
+
+// Cap address space at 1.5 GiB per Python reader. RLIMIT_NPROC counts tasks
+// for the real UID. Each reader inherits the limit and cannot fork or start
+// threads. The executor itself remains free to launch both slots.
+// Apply only inside the small sandbox. The queued argv and audit stay intact.
+export function smallWarmArgv(command: string[]): string[] {
+  if (!inlineReader(command)) return command;
+  const bytes = 1536 * 1024 ** 2;
+  return [
+    "/usr/bin/prlimit",
+    `--as=${bytes}:${bytes}`,
+    "--nproc=1:1",
+    "--",
+    ...command,
+  ];
 }
 
 export function warmNamespace(env: Env, small?: boolean) {

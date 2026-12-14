@@ -31,7 +31,19 @@ def archive(output, version):
             tar.addfile(info, io.BytesIO(content))
 
 
-def operation(index):
+def bounded_argv(command):
+    """Use the Worker's actual small-tier argv for a synthetic data inspection."""
+    script = """import { smallWarmArgv } from './src/warm-routing.ts';
+console.log(JSON.stringify(smallWarmArgv(JSON.parse(process.argv[1]))));"""
+    bounded = json.loads(subprocess.check_output(
+        ['node', '--input-type=module', '-e', script, json.dumps(command)],
+        cwd=Path(__file__).resolve().parents[1],
+    ))
+    assert bounded[0] == '/usr/bin/prlimit' and bounded[-3:] == command
+    return bounded
+
+
+def operation(index, reader):
     version = 'head' if index % 2 else 'base'
     req = dict(protocol=1, snapshot_id=SNAPSHOT, version=version)
     if index < 4:
@@ -41,7 +53,7 @@ def operation(index):
     else:
         mode = 'run-cached'
         req.update(kind='run', network=False, job_id=str(index), attempt=1,
-                   command=['wc', '-c', 'pkg0299/sample29999.ts'],
+                   command=reader or ['wc', '-c', 'pkg0299/sample29999.ts'],
                    limits={'wall_ms': 120000, 'output_bytes': 32768})
     raw = subprocess.check_output(['/usr/bin/python3', EXECUTOR, mode],
                                   input=json.dumps(req).encode() + b'\n', timeout=90)
@@ -52,12 +64,13 @@ def operation(index):
         data.pop('search_ms', None)
     else:
         assert data['exit_code'] == 0 and data['cache_hit'] and not data['truncated']
-        assert data['stdout'].split() == [str(FILE_BYTES), 'pkg0299/sample29999.ts']
+        expected = [version] if reader else [str(FILE_BYTES), 'pkg0299/sample29999.ts']
+        assert data['stdout'].split() == expected
         data.pop('timing', None)
     return data
 
 
-def in_container(gib):
+def in_container(gib, reader):
     cgroup = Path('/sys/fs/cgroup')
     assert int((cgroup / 'memory.max').read_text()) == gib * 2**30
     quota, period = map(int, (cgroup / 'cpu.max').read_text().split())
@@ -66,7 +79,7 @@ def in_container(gib):
     with ThreadPoolExecutor(max_workers=6) as pool:
         for size in (4, 4, 4, 4, 4, 6, 6):
             start = time.monotonic()
-            results = list(pool.map(operation, range(size)))
+            results = list(pool.map(lambda index: operation(index, reader), range(size)))
             elapsed = round(1000 * (time.monotonic() - start))
             digest = hashlib.sha256(json.dumps(results, sort_keys=True).encode()).hexdigest()
             batches.append((size, elapsed, digest))
@@ -75,7 +88,7 @@ def in_container(gib):
     print(json.dumps(dict(batches=batches, peak=int((cgroup / 'memory.peak').read_text()))))
 
 
-def trial(image, root, gib):
+def trial(image, root, gib, reader):
     memory = f'{gib}g'
     name = subprocess.check_output([
         'docker', 'run', '-d', '--rm', '--cpus', '4', '--memory', memory, '--memory-swap', memory,
@@ -90,7 +103,8 @@ def trial(image, root, gib):
             result = json.loads(raw)
             assert result['hydrated'] and result['files'] == FILES
             extract.append(result['extract_ms'])
-        raw = subprocess.check_output([*execute, '-', str(gib)], input=Path(__file__).read_bytes(), timeout=240)
+        raw = subprocess.check_output([*execute, '-', str(gib), json.dumps(reader)],
+                                      input=Path(__file__).read_bytes(), timeout=240)
         row = dict(gib=gib, extract=extract, **json.loads(raw))
         print(f'{gib} GiB, peak {row["peak"] / 2**30:.3f} GiB, extract {extract} ms', flush=True)
         return row
@@ -100,12 +114,18 @@ def trial(image, root, gib):
 
 def compare():
     image = os.getenv('RIO_RUNNER_IMAGE', 'rio-runner:0.3.0')
+    full = small = None
+    if '--python' in sys.argv:
+        full = ['python3', '-c', '''import json
+line = open("pkg0299/sample29999.ts").readline()
+print(json.loads(line.split(" = ")[1].strip().rstrip(";")))''']
+        small = bounded_argv(full)
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         for version in ('head', 'base'):
             with (root / version).open('wb') as stream:
                 archive(stream, version)
-        trials = [trial(image, root, gib) for gib in (12, 6, 6, 12)]
+        trials = [trial(image, root, gib, small if gib == 6 else full) for gib in (12, 6, 6, 12)]
     for size in (4, 6):
         assert len({h for row in trials for n, _, h in row['batches'] if n == size}) == 1
     print('Normalized results match. No memory limit events.')
@@ -120,6 +140,6 @@ def compare():
 
 if __name__ == '__main__':
     if sys.argv[0] == '-':
-        in_container(int(sys.argv[1]))
+        in_container(int(sys.argv[1]), json.loads(sys.argv[2]))
     else:
         compare()

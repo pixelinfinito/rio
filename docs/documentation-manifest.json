@@ -314,10 +314,10 @@
       ],
       "kind": "guide",
       "translation_review": {
-        "en": "2017bd5ebe677bb5f590a7a54542529dcf8f3966a212fa582cf514a8ae3627a7",
-        "pt-BR": "f0e0f66fa20037936421fdc2a30ccff94454985c55198c0f0d23f376003ac40a"
+        "en": "361a39548978cdfb99ac4e9864c739cc7e0ae62920f45e45b069c5f14f4ef2c0",
+        "pt-BR": "444d60a24f399c3c0dc92182fa2596e0523063e2933b0f05d452ea6f77457173"
       },
-      "source_review": "fc1573872b4f8bfb6d3e4a533aef9dc600f137d2566d3743dc1293212d5152e0"
+      "source_review": "273996f68693ba2c03ca5d74b87fdee37ea23a2749c935b9dae81c13167ddd55"
     },
     {
       "id": "providers",
@@ -353,7 +353,7 @@
         "en": "22fae9bbcf2f0c2dfc6ec35c4622701dad406922945fe119575c8cabea189ac4",
         "pt-BR": "0af7f6c379473ce192b0d2fcde42ec342810cca95ed15e96ad6f1255a0c7abc7"
       },
-      "source_review": "280f032f299d46de0e1e93dbee830b401f50b3ed4a74d3eee329116de11d609d"
+      "source_review": "20416d97af12ebed20dfbd5dd88113c1e6b0bdcfe86d61547d0f04236bb1c46a"
     },
     {
       "id": "budgets",

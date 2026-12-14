@@ -607,16 +607,23 @@ describe("Worker API and storage", () => {
     ]);
     calls.length = 0;
     for (const [name, kind, command, memory] of [
-      ["reader", "run", "cat", 6144],
-      ["build", "run", "cargo", 12288],
-      ["analysis", "graph", "cat", 12288],
+      ["reader", "run", ["cat"], 6144],
+      [
+        "inline",
+        "run",
+        ["python3", "-c", "import json; print(json.load(open('data.json')))"],
+        6144,
+      ],
+      ["tests", "run", ["python3", "-m", "unittest"], 12288],
+      ["build", "run", ["cargo"], 12288],
+      ["analysis", "graph", ["cat"], 12288],
     ] as const) {
       await createJob(
         sandbox,
         id,
         name,
         kind,
-        [command],
+        [...command],
         "head",
         s.snapshot_id,
         1,
@@ -628,6 +635,7 @@ describe("Worker API and storage", () => {
         `reviews/${id}/jobs/${name}/1/payload.json`,
       );
       expect(payload.limits).toMatchObject({ memory_mb: memory, cpu: 4 });
+      expect(payload.command).toEqual(command);
       expect(!!jobs.at(-1).small_warm).toBe(kind === "run");
     }
     await createJob(
